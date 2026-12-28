@@ -1,0 +1,368 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts,bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{microtype}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  urlcolor=blue,
+  citecolor=blue
+}
+
+\title{Artificial Being: Mathematical Summary and Validation}
+\author{Karl Roesch}
+\date{December 28 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This companion paper summarizes the mathematical construction and the verified changes made
+to the interlocking action--language toroidal brain (\texttt{ArtNueron}). Four developments are
+consolidated: (1)~a corrected Hopf-link geometry with a proved tube-clearance condition that
+eliminates the wall clipping of the concentric prototype; (2)~real open-source LLM token and
+phrase manifolds replacing deterministic hash-seeded vectors; (3)~grounding of the action
+torus in 24 real PR2 fridge-opening episodes with kinematic proxy labels; and (4)~a numerical
+validation of the link invariants, retraction properties, paper/code consistency, and the
+vectorized address search. All stated constants and inequalities are checked by
+\texttt{validate\_geometry.py}, and all empirical results are reproducible from cached data on
+Python~3.11 / PyTorch~2.2.2.
+\end{abstract}
+
+\section{Scope and Summary of Changes}
+The original single action torus $\mathcal{T}_{\mathrm{act}}$ indexed sensorimotor episodes by
+Riemann-zero harmonic addresses on one solid torus. Its extension to a paired architecture
+adds a perpendicular language torus $\mathcal{T}_{\mathrm{lang}}$ carrying LLM token and
+semantic manifolds, coupled to the action world model only through a shared interior neck and
+a label bridge. Table~\ref{tab:changes} maps each change to the mathematics that governs it
+and to the script that verifies it.
+
+\begin{table}[h!]
+\centering
+\caption{Summary of changes, governing mathematics, and verification artifacts.}
+\label{tab:changes}
+\begin{tabular}{@{}p{3.6cm}p{5.0cm}p{5.4cm}@{}}
+\toprule
+\textbf{Change} & \textbf{Mathematical content} & \textbf{Artifact / evidence} \\
+\midrule
+Linked geometry fix & Core-distance theorem, tube-clearance condition, retraction $\mathcal{R}_{R,r}$ & \texttt{tmem\_dual.py}, \texttt{validate\_geometry.py}, Figure~\ref{fig:linked} \\
+Real LLM manifolds & GPT-2 $\mathbf{W}_{\mathrm{wte}}$ token charts; MiniLM phrase vectors; alignment $A(q,m)$ & \texttt{llm\_manifolds.py}, \texttt{validate\_llm\_manifolds.py}, Figure~\ref{fig:semantic} \\
+Real-episode grounding & RGB/velocity-driven surfaces $a_i(t)$; kinematic proxy labels & \texttt{fridge\_grounding.py}, \texttt{fridge\_episodes\_cache.npz}, Figure~\ref{fig:grounded} \\
+Validation \& speed & Gauss linking number, retraction invariants, batched cosine sweep & \texttt{validate\_geometry.py}; $\sim$1~s $\to$ $\sim$3~ms per query \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Harmonic Address Space and Retraction}
+\subsection{Riemann-Zero Embedding}
+Addresses $a \in \mathbb{R}$ are encoded by the first $K = 25$ non-trivial Riemann zeta-zero
+ordinates $\{\gamma_k\}$ as incommensurate frequencies. With radial coefficients $r_k$, the
+nested solid torus embedding in the $xy$-plane is
+\begin{align}
+  \rho(a) &= R + \sum_{k=2}^{K} r_k \cos\!\Big(\frac{\pi a}{\gamma_k}\Big),
+  & Z(a) &= \sum_{k=2}^{K} r_k \sin\!\Big(\frac{\pi a}{\gamma_k}\Big), \\
+  X(a) &= \rho(a)\cos\!\Big(\frac{\pi a}{\gamma_1}\Big),
+  & Y(a) &= \rho(a)\sin\!\Big(\frac{\pi a}{\gamma_1}\Big),
+\end{align}
+so every point satisfies $(\sqrt{X^2+Y^2}-R)^2 + Z^2 \le \big(\sum_{k\ge2} r_k\big)^2$.
+The original coefficients $r_k = 1.5\cdot 0.4^{k-2}$ give the geometric-series bound
+$\sum_{k\ge2} r_k = 1.5/(1-0.4) = 2.5$, hence a Hilbert embedding inside $(R,r)=(4.0,2.5)$.
+The dual architecture uses $r_k = 0.35\cdot 0.4^{k-2}$, whose sum is
+$0.35/0.6 = 0.5833\ldots$, and retracts into the tighter effective action tube
+$(R_A, r_A) = (4.0, 1.35)$ to reserve room for the linked language torus.
+
+Associated with each address is a decayed multi-frequency complex signature
+\begin{equation}
+  \mathbf{z}(a) = \big(w_k e^{i\pi a/\gamma_k}\big)_{k=1}^{K},
+  \qquad w_0 = 1,\quad w_k = 1.5\,\alpha^{k-1}\ \ (k\ge 1),\quad \alpha = 0.4,
+\end{equation}
+with normalized Hermitian cosine similarity
+$S(a,b) = \operatorname{Re}\langle \mathbf{z}(a),\mathbf{z}(b)\rangle /
+(\|\mathbf{z}(a)\|\|\mathbf{z}(b)\|+\epsilon)$.
+For $M$ query addresses and $N$ stored addresses this is computed as one batched matrix product
+$\operatorname{Re}(\mathbf{Z}_A \mathbf{Z}_B^{*}) / (\|\mathbf{Z}_A\|_2 \|\mathbf{Z}_B\|_2^{\top} + \epsilon)$
+of shape $M\times N$, with row-major $\arg\max$ preserving the original tie-breaking.
+
+\subsection{Solid-Torus Retraction}
+Let $C_R = \{(R\cos\phi, R\sin\phi, 0)\}$ be the core circle, $\rho = \sqrt{x^2+y^2}$,
+$u = \rho - R$, and $d(p) = \sqrt{u^2 + z^2}$ the distance from $p$ to $C_R$. Define
+$\mathcal{R}_{R,r}$ by scaling $(u,z) \mapsto (s u, s z)$ with $s = \min(1, r/d(p))$ at fixed
+azimuth $\phi = \operatorname{atan2}(y,x)$. Then:
+\begin{enumerate}[leftmargin=*,label=(\roman*)]
+  \item \textbf{Boundedness:} $d(\mathcal{R}_{R,r}(p)) = \min(d(p), r) \le r$.
+  \item \textbf{Idempotence:} $\mathcal{R}_{R,r}(\mathcal{R}_{R,r}(p)) = \mathcal{R}_{R,r}(p)$.
+  \item \textbf{Interior preservation:} $d(p) \le r \implies \mathcal{R}_{R,r}(p) = p$.
+  \item \textbf{Radial projection:} clamped points keep the direction of $(u,z)$.
+  \item \textbf{Nonexpansiveness on the working domain:} for $\rho \ge R-r$ (which contains
+    all embedded and transfer surfaces since $\rho \approx R_A = 4.0 > 2.65$), the map
+    $(u,z)\mapsto(su,sz)$ is the metric projection onto a convex disk, hence 1-Lipschitz,
+    and $\rho' \le \rho$ keeps the azimuthal term $\rho'_p\rho'_q$ bounded by $\rho_p\rho_q$.
+\end{enumerate}
+All five properties are checked numerically in \texttt{validate\_geometry.py}; the measured
+maximum embedding deviation is $0.5833 < r_A = 1.35$, and the retracted deviation is at most
+$1.3500$.
+
+\section{Hopf-Link Geometry}
+\subsection{Placement and Core-Distance Reduction}
+$\mathcal{T}_{\mathrm{act}}$ lies in the $xy$-plane with core
+$C_A(\alpha) = (R_A\cos\alpha,\, R_A\sin\alpha,\, 0)$. $\mathcal{T}_{\mathrm{lang}}$ is
+centered at the link point $\mathbf{c}_L = (R_A,0,0)$, with core radius $R_L$ in the $xz$-plane,
+rotated by $\varphi$ about the link axis ($x$-axis):
+\begin{equation}
+  C_L(\psi;\varphi) = \big(R_A + R_L\cos\psi,\; -R_L\sin\psi\sin\varphi,\; R_L\sin\psi\cos\varphi\big).
+\end{equation}
+For a point $q = (x,y,z)$, the distance to the circle $C_A$ equals
+$\sqrt{(\rho(q)-R_A)^2+z^2}$ with $\rho(q) = \sqrt{x^2+y^2}$. Substituting $C_L$ reduces the
+two-parameter core distance to a single minimization:
+\begin{align}
+  \rho(\psi) &= \sqrt{(R_A+R_L\cos\psi)^2 + R_L^2\sin^2\psi\,\sin^2\varphi},
+  & z(\psi) &= R_L\sin\psi\cos\varphi, \\
+  d_{\min}(R_L,\varphi) &= \min_{\psi\in[0,2\pi)}
+    \sqrt{(\rho(\psi)-R_A)^2 + z(\psi)^2}.
+\end{align}
+At $\varphi = 0$ one has $\rho-R_A = R_L\cos\psi$ (since $R_A > R_L$) and
+$z = R_L\sin\psi$, so $d_{\min}(R_L,0) = R_L$ identically in $\psi$: every core point of
+$\mathcal{T}_{\mathrm{lang}}$ is exactly $R_L$ from $C_A$.
+
+\subsection{Non-Overlap Theorem}
+The language torus breathes with coupling gain $\kappa \in [0,1]$:
+$r_L(\kappa) = r_{L,0}(0.90 + 0.16\kappa)$ with $r_{L,0}=0.65$, hence
+$r_L \in [0.585, 0.689]$. The effective major radius used by
+\texttt{linked\_language\_torus\_mesh} is
+$r_{\mathrm{maj}} = \max(R_L,\, r_A + r_L(\kappa) + \delta)$ with $\delta = 0.20$; for the
+constants below this leaves $r_{\mathrm{maj}} = R_L = 2.35$.
+
+\begin{theorem}[Hopf-link clearance]
+  The two solid tori $\mathcal{T}_{\mathrm{act}}(R_A,r_A)$ and
+  $\mathcal{T}_{\mathrm{lang}}(r_{\mathrm{maj}},r_L(\kappa),\varphi)$ are disjoint whenever
+  \begin{equation}
+    d_{\min}(R_L,\varphi) > r_A + r_L(\kappa),
+    \label{eq:clearance}
+  \end{equation}
+  and their boundaries are separated by at least the left-hand side minus the right-hand side;
+  the core curves nevertheless have Gauss linking number $|Lk| = 1$.
+\end{theorem}
+\begin{proof}
+  Every point of either core circle is within its tube radius of that core. By the triangle
+  inequality, any pair of points $p \in \mathcal{T}_{\mathrm{act}}$, $q \in
+  \mathcal{T}_{\mathrm{lang}}$ satisfies
+  $\|p-q\| \ge d_{\min}(R_L,\varphi) - r_A - r_L(\kappa) > 0$, so the solid tubes are
+  disjoint. The cores are linked because $C_L$ crosses the disk bounded by $C_A$ once (at
+  $x = R_A - R_L$ in the $z=0$ plane) and remains disjoint from $C_A$ by
+  Equation~\ref{eq:clearance}; the Gauss linking integral remains continuously equal to its
+  value $\pm 1$ at $\varphi=0$ throughout the connected admissible parameter range.
+\end{proof}
+
+With $R_A=4.0$, $r_A=1.35$, $R_L=2.35$, $|\varphi|\le\varphi_0=0.45$~rad:
+$d_{\min}(2.35,0)=2.3500$, $d_{\min}(2.35,0.45)=2.0957$, so Inequality~\ref{eq:clearance}
+holds with minimum gap $0.0567$ over the full independent $(\kappa,\varphi)$ box
+($41\times181$ grid, worst case $\kappa=1$, $|\varphi|=0.45$), gap $0.3110$ whenever
+$\varphi=0$, and minimum gap $0.1060$ along the synchronized cycle of Section~\ref{sec:dyn}
+(Figure~\ref{fig:linked}). Direct mesh-surface sampling gives a minimum Euclidean separation
+of $0.1396$, and numerical evaluation of the Gauss integral yields $Lk=-1.000000$ (the sign
+is orientation-dependent), confirming a genuine Hopf link rather than two separated unlinked
+tori. The previous cap $R_L = \min(2.15,\max(0.95,R_A-r_A-r_L-0.25))\approx 1.64$--$1.75$
+violated $R_L > r_A + r_L$ by $0.25$--$0.48$, which explains the wall clipping seen in the
+concentric/first-linked prototype.
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=\textwidth]{Figure_7.png}
+\caption{Linked action (blue) and language (orange) tori with the shared interior neck
+(crimson dashed) and transfer spines; right: $\kappa(\tau)$, $\varphi(\tau)/\varphi_0$, and
+the strictly positive tube-clearance lower bound across the full oscillation cycle.}
+\label{fig:linked}
+\end{figure}
+
+\subsection{Interior Shared Ring}
+The crimson dashed coupling guide is the circle of radius
+$r_{\mathrm{shared}} = \min(R_L, 0.52 R_A) = 2.08$ centered at $\mathbf{c}_L$ in the tilted
+language plane. It is coaxial with $C_L$ at constant offset
+$R_L - r_{\mathrm{shared}} = 0.27 < \min_\kappa r_L(\kappa) = 0.585$, so it lies strictly
+inside $\mathcal{T}_{\mathrm{lang}}$'s tube; its distance to $C_A$ is at least
+$r_{\mathrm{shared}} = 2.08 > r_A = 1.35$, so it stays outside $\mathcal{T}_{\mathrm{act}}$'s
+tube for every rotation $\varphi \in [-\varphi_0,\varphi_0]$.
+
+\section{Address Locking, Oscillation, and Readout}
+\label{sec:dyn}
+\subsection{Real LLM Token and Phrase Manifolds}
+Each labeled phrase $\ell$ is tokenized with pretrained \texttt{distilgpt2} BPE and mapped to
+learned input-embedding vectors $\mathbf{t}_j = \mathbf{W}_{\mathrm{wte}}[j]\in\mathbb{R}^{768}$.
+The token-to-phrase cosine $w_j = \cos(\mathbf{t}_j,\bar{\mathbf{t}}_\ell)$ sets the local
+language-torus address offset and tube modulation:
+\begin{equation}
+  a_j = a_{\mathrm{lang}}^{(\ell)} + \eta(1-w_j), \qquad
+  \phi(a) = \frac{\pi a}{\gamma_1}, \qquad
+  r_{\mathrm{tube}}(t) = r_{L,0}\big(0.70 + 0.20\,w_{j(t)}\big) \le 0.585 = \min_\kappa r_L(\kappa).
+\end{equation}
+Phrase-level semantic vectors $\mathbf{e}_\ell\in\mathbb{R}^{384}$ come from mean-pooled
+pretrained \texttt{sentence-transformers/all-MiniLM-L6-v2} hidden states; raw GPT-2 pooled
+hidden states were found too anisotropic for phrase retrieval. Both encoders run through
+direct \texttt{safetensors} weight loads with faithful PyTorch forward passes, because
+\texttt{transformers 5.12} requires torch $\ge 2.4$ while this machine runs torch~2.2.2.
+
+For a query $q$ with embedding $\mathbf{e}_q$, alignment with skill record
+$m=(a_{\mathrm{act}}^{(m)},a_{\mathrm{lang}}^{(m)},\mathbf{e}_m)$ is
+\begin{equation}
+  A(q,m) = 0.30\,S(a_{\mathrm{act}},a_{\mathrm{act}}^{(m)})
+         + 0.30\,S(a_{\mathrm{lang}},a_{\mathrm{lang}}^{(m)})
+         + 0.40\,\langle\mathbf{e}_q,\mathbf{e}_m\rangle .
+  \label{eq:alignment}
+\end{equation}
+Locking maximizes $\max_m A(q,m)$ over the 121-point sweep
+$a_{\mathrm{lang}}\in a_{\mathrm{lang}}^{(0)}+[-6,6]$; each neighbor's language chart is then
+rotated by $\Delta\phi_m = \pi(a_{\mathrm{lang}}^*-a_{\mathrm{lang}}^{(m)})/\gamma_1$ about
+$\mathbf{c}_L$ before weighted blending. The formerly scalar $121\times|\mathcal{M}|$ sweep is
+now the single matrix computation described in Section~2.1: retrieval is numerically
+identical (max difference $<10^{-12}$), with latency reduced from $\sim$998~ms to
+$\sim$3.4~ms (200--440$\times$ speedup).
+
+\subsection{Oscillation and Coupled Soma}
+The eversion-like coupling cycle is governed by
+\begin{align}
+  \kappa(\tau) &= \tfrac12\big(1 + \sin(2\pi\tau - \tfrac{\pi}{2})\big)
+               = \tfrac12\big(1 - \cos(2\pi\tau)\big), \\
+  \varphi(\tau) &= \varphi_0\sin(2\pi\tau), \qquad \varphi_0 = 0.45~\text{rad}, \\
+  \Psi_{\mathrm{coupled}}(t) &= \mathcal{R}_{R_A,r_A}\!\Big(
+    (1-\beta\kappa(\tau))\Psi_{\mathrm{act}}(t)
+    + \beta\kappa(\tau)\big[\mathbf{Q}(\tau)(\Psi_{\mathrm{lang}}(t)-\mathbf{c}_L)+\mathbf{c}_L\big]
+  \Big),
+\end{align}
+with $\mathbf{Q}(\tau) = \mathcal{R}_x(\varphi(\tau))$ and $\beta = 0.35$. Rigid tori in
+$\mathbb{R}^3$ cannot turn strictly inside-out without self-intersection, so this bounded
+channel at the shared neck is an approximation of eversion; Inequality~\ref{eq:clearance}
+guarantees that the two tori never intersect during the cycle. Segment transfer displacement
+$d_i(t)=\|\psi_{t,i}^{\mathrm{coupled}}-\psi_{t,i}^{\mathrm{act}}\|_2$ is min-max normalized to
+$\lambda_i(t)\in[0,1]$ and cubed for sparse dendritic coincidence, driving
+\begin{align}
+  d(t) &= 1.6\,\tanh\!\big(0.8\,A_{\max} + 1.2\,\kappa(\tau)\,\overline{\lambda_i(t)^3} - 0.35\big), \\
+  u(t) &= 0.65\,u(t-1)\big(1-s(t-1)\big) + 0.35\,d(t),
+  \qquad s(t) = \mathbb{I}[u(t)\ge v_{\mathrm{th}}],
+\end{align}
+with $v_{\mathrm{th}}=0.55$.
+
+\section{Empirical Results}
+\subsection{Real LLM Manifolds vs.\ Hash Baseline}
+The 12-skill demonstration (24 timesteps, 20 segments) with query ``pull the fridge door
+open'' at $a_{\mathrm{act}}=25.01$ locks $a_{\mathrm{lang}}=20.13$ and retrieves
+\texttt{pull\_door\_02} ($A=0.81$), \texttt{grasp\_handle\_01} ($0.60$), and
+\texttt{approach\_handle\_00} ($0.32$), producing 30/90 spikes. Table~\ref{tab:llm} and
+Figure~\ref{fig:semantic} summarize the held-out comparison against the deterministic
+SHA-256-seeded hash baseline.
+
+\begin{table}[h!]
+\centering
+\caption{Held-out paraphrase retrieval (6 queries) and token-manifold containment.}
+\label{tab:llm}
+\begin{tabular}{@{}p{7.0cm}p{4.5cm}p{4.5cm}@{}}
+\toprule
+\textbf{Metric} & \textbf{Hash baseline} & \textbf{GPT-2 + MiniLM} \\
+\midrule
+Semantic cosine top-1 & 2 / 6 & \textbf{5 / 6} \\
+Full alignment top-1 (matched $a_{\mathrm{act}}$) & 5 / 6 & \textbf{6 / 6} \\
+Max language tube radius & --- & $0.5414 \le 0.6890$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.95\textwidth]{Figure_9.png}
+\caption{Semantic cosine alignment of six held-out paraphrases against six skill templates
+(red circles mark top-1 retrieval): 5/6 with real LLM embeddings versus 2/6 with the hash
+baseline.}
+\label{fig:semantic}
+\end{figure}
+
+\subsection{Real Fridge-Episode Grounding}
+The action torus is grounded in 24 cached Open X-Embodiment / RLDS
+\texttt{utokyo\_pr2\_opening\_fridge\_dataset} windows ($T=24$, $N=48$ pooled RGB segments
+plus state velocities). Segment addresses combine real luminance contrast and state speed:
+\begin{equation}
+  a_i(t) = a_e + \Delta a_i + \gamma_{\mathrm{rgb}}\big(L_i(t)-\bar{L}_i\big)
+         + \gamma_{\mathrm{vel}}\big(\|v_i(t)\| - \overline{\|v_i\|}\big),
+\end{equation}
+then are embedded and retracted into $r_A=1.35$. Since the shards carry no human action
+labels, kinematic proxy labels are derived from measured statistics (mean $y$-translation,
+$z$--$x$ balance, brightness trend, peak contrast), yielding four descriptors:
+\texttt{press\_inward\_diagonal} (5), \texttt{lateral\_approach\_diagonal} (13),
+\texttt{press\_inward\_horizontal\_reach} (2), and \texttt{pull\_outward\_diagonal} (4).
+Their natural-language phrases anchor the LLM bridge. In leave-one-out evaluation against
+\texttt{tmem1.py}'s phase-only single-torus transfer (Table~\ref{tab:grounding},
+Figure~\ref{fig:grounded}), predicting $\overline{\mathrm{target\_next}(t)}$ reduces MSE from
+$0.0408$ to $0.0375$ ($-8.1\%$), while same-descriptor top-1 neighbor retrieval rises from
+$0/24$ to $24/24$.
+
+\begin{table}[h!]
+\centering
+\caption{Leave-one-out comparison on 24 real fridge episodes.}
+\label{tab:grounding}
+\begin{tabular}{@{}p{5.8cm}p{4.6cm}p{4.6cm}@{}}
+\toprule
+\textbf{Metric} & \textbf{Single torus (\texttt{tmem1})} & \textbf{Dual interlocking torus} \\
+\midrule
+Next-luminance MSE & 0.0408 & \textbf{0.0375} \\
+Same-descriptor top-1 neighbor & 0 / 24 & \textbf{24 / 24} \\
+Action surface & RGB/velocity retract & RGB/velocity retract + LLM coupling \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=\textwidth]{Figure_10.png}
+\caption{Grounded dual-torus rollout on a real fridge episode: RGB/velocity-gated action
+segments, linked language torus, shared neck, and coupled transfer spine (left), with real
+next-luminance target versus dual-torus soma prediction (right).}
+\label{fig:grounded}
+\end{figure}
+
+\section{Validation Checklist}
+\texttt{validate\_geometry.py} asserts every analytic and numerical claim used above:
+\begin{itemize}[leftmargin=*]
+  \item $\max\|\text{embed}\|_{C_A} = 0.5833 \le 0.35/(1-0.4) < r_A = 1.35$;
+        retraction bounded, idempotent, interior-preserving, radial, and 1-Lipschitz on the
+        working domain.
+  \item Exact 1D core distance agrees with brute-force 2D minimization;
+        $d_{\min}(2.35,0)=2.3500$, $d_{\min}(2.35,0.45)=2.0957$.
+  \item Tube clearance $> 0$ over $41\times181$ independent $(\kappa,\varphi)$ pairs
+        (min $0.0567$) and over 181 synchronized cycle phases (min $0.1060$);
+        mesh-surface min distance $0.1396$; Gauss linking number $|Lk| = 1.000000$.
+  \item Shared ring radius $2.08$, offset $0.27$ inside $\mathcal{T}_{\mathrm{lang}}$ and
+        distance $2.08 > r_A$ from $C_A$ under all rotations.
+  \item $\kappa(\tau)$ and $\varphi(\tau)$ in \texttt{paper3.tex}, \texttt{paper4.tex}, and
+        \texttt{tmem\_dual.py} agree to machine precision ($<10^{-15}$), as do all quoted
+        numeric geometry constants.
+  \item Vectorized \texttt{query\_neighbors} matches the scalar sweep to $<10^{-12}$ on
+        locked address and top-3 scores.
+\end{itemize}
+Reproduction commands: \texttt{python3 validate\_geometry.py},
+\texttt{python3 validate\_llm\_manifolds.py}, \texttt{python3 paper3\_figures.py},
+\texttt{python3 fridge\_grounding.py}. Structural LaTeX validation (brace/environment
+balance, resolved refs, existing figures) passes; PDF compilation requires a TeX distribution
+not currently installed on this machine.
+
+\section{Limitations}
+\begin{itemize}[leftmargin=*]
+  \item Token geometry and phrase semantics use two distinct pretrained models
+        (\texttt{distilgpt2} and \texttt{all-MiniLM-L6-v2}); a unified contextual embedding
+        space remains future work.
+  \item Fridge labels are kinematic proxies over 24 episodes and four descriptors; human
+        annotations and a larger corpus are needed for stronger semantic claims.
+  \item Coupling approximates eversion via a bounded neck channel, not literal torus inversion.
+  \item The model assumes label-bearing episodes or a text-to-address encoder for new skills.
+\end{itemize}
+
+\section*{Licensing and Reciprocity Note}
+Consistent with the prior architecture notes, this work is intended for reciprocal open-source use by individuals, researchers, and organizations that support public commons infrastructure or contribute upstream; commercial extraction outside those terms would require a separate bilateral agreement.
+
+\end{document}

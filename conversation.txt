@@ -1,0 +1,182 @@
+ok - lets add to the artificial brain . what i am thinking is we expand the single tori, to an interlocking tori model. 
+ right now we have it  using the real world video to rgb. i would like to have ti work with a traditional LLM, but the nueromorphic nueron doesn't work with llms as is.
+ what i would like to do is get an open source LLM , look at the weights or tokens. we will and convert the tokens into manifolds. then, the same way we organize the manifold placement around the existing world model toroid, we will use the labels to organization placement of the token manifolds around the new torus. 
+the new interlocking  torus will be the "speaking" one - the text one which uses LLMs . with this we can coorelate physical actions to tokens and link real world actions with both text/speech and movement. 
+
+because the torus' will be in different i space, I am assuming the new one is rotated perpendicular, we will need to have a way for them to correlate to share data without overlapping and overwriting.  what i think might work, so it can access and overlap with the action world model, is to oscilate inside out. as it oscillates in plane, the manifolds move with it according to there holding face.  the clear oversight in this is that we will need to either label all of the real world action data, or convert the LLM text into identifiable manifold data so it can index on a rotating torus. 
+
+but ideally - as a label is found to align with an action it can rotate the torus to align and access neighbors, show manifold data, and know both what to say, and what to physically do. 
+
+not quite working.. it should be an interlocking torus, right now it overlaps. the middle interior rings should share a position and width.
+
+You're seeing a classic concentric-vs.-linked torus bug in the screenshot: both tori are centered at the origin (0, 0, 0), so the orange language torus passes right through the blue action torus's wall instead of linking like chain links.   
+Screen Shot 2026-12-27 at 8.31.01 PM.jpg
+
+Why It Overlaps (and How the Math Fixes It)
+Two tori 
+T
+A
+T 
+A
+​
+  and 
+T
+B
+T 
+B
+​
+  link cleanly (like a Hopf/chain link) without intersecting when:
+
+Their centers are offset along the major-radius axis of the other torus (e.g., 
+T
+act
+T 
+act
+​
+  at (0, 0, 0) in the 
+x
+y
+xy-plane, and 
+T
+lang
+T 
+lang
+​
+  at (R_act, 0, 0) in the 
+x
+z
+xz-plane—so 
+T
+lang
+T 
+lang
+​
+  threads through the hole of 
+T
+act
+T 
+act
+​
+ ).
+
+Their interior "neck" / tube widths match at the link (sharing the same minor radius / tube thickness 
+r
+link
+r 
+link
+​
+  on the interior coupling band, while the outer shell can still breathe for transient alignment).
+
+Specifically, for 
+T
+act
+T 
+act
+​
+  with 
+(
+R
+A
+,
+r
+A
+)
+(R 
+A
+​
+ ,r 
+A
+​
+ ) centered at 
+(
+0
+,
+0
+,
+0
+)
+(0,0,0) in 
+x
+y
+xy, and 
+T
+lang
+T 
+lang
+​
+  rotated by 
+90
+∘
+90 
+∘
+  around 
+Y
+Y (lying in 
+x
+z
+xz):
+
+Non-overlapping link condition: The center offset 
+d
+=
+R
+A
+d=R 
+A
+​
+  places 
+T
+lang
+T 
+lang
+​
+ 's core right through the opening of 
+T
+act
+T 
+act
+​
+ . To avoid clipping the tube walls, choose 
+R
+B
++
+r
+B
+<
+R
+A
+−
+r
+A
+R 
+B
+​
+ +r 
+B
+​
+ <R 
+A
+​
+ −r 
+A
+​
+  (for the outer/inner clearance) or use a linked-ring offset where the interior ring of 
+T
+lang
+T 
+lang
+​
+  shares the same local tube radius 
+r
+shared
+r 
+shared
+​
+  as the coupling band of 
+T
+act
+T 
+act
+​
+ .
+

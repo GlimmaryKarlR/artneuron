@@ -1,0 +1,69 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[a4paper, margin=2.2cm]{geometry}
+\usepackage{fontspec}
+\usepackage[english, bidi=basic, provide=*]{babel}
+\babelprovide[import, onchar=ids fonts]{english}
+\babelfont{rm}{Noto Sans}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+\title{\textbf{Riemannian Hilbert-Manifold Dynamics and Geodesic RGB Contrast Gating for Neuromorphic Activation}}
+\author{Neuromorphic Architecture Working Notes}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We formalize a higher-dimensional neuromorphic activation function defined over a bounded nested-torus manifold $\mathcal{M}^{(t)} \subset \mathcal{H}$ parameterized by the non-trivial zeros $\gamma_k$ of the Riemann zeta function. Sequential firing events (``thoughts'') evolve via Riemannian gradient descent constrained within a solid torus of major radius $R = 4.0$ and minor bound $r = 2.5$. Inter-manifold displacements are normalized across local extrema to modulate a cubic RGB contrast gate $\lambda_i(t)^3$, inducing biological-style sparse firing without losing multi-modal phase coherence.
+\end{abstract}
+
+\section{Corrected Multi-Modal Neuromorphic Activation}
+Resolving the nested summation grouping and inner index shadowing from the baseline formulation, the time-dependent neuromorphic activation function at discrete manifold frame $t$ is defined as:
+\begin{equation}
+\hat{y}(t) = \Phi \left( \sum_{i=1}^{n} w_i(t) x_i(t) z_i(t) + \sum_{i=1}^{n} \lambda_i(t)^3 \big(r_i(t) g_i(t) b_i(t)\big) + \sum_{i=1}^{n} \left( \theta_i(t) + \sum_{j=1}^{n} vx_j(t) vy_j(t) vz_j(t) \right) + b(t) \right)
+\end{equation}
+where $\Phi(\cdot)$ represents a spiking membrane threshold or phase-modulated nonlinearity, $b(t)$ is the global resting potential bias, and the inner velocity product sum evaluates once per timestep and scales by $n$ across the outer index $i$.
+
+\section{Nested-Torus Hilbert Manifold Embedding}
+Following the spectral winding construction (\texttt{space4}--\texttt{space6}), each manifold frame $\mathcal{M}^{(t)}$ embeds in $\mathbb{R}^3 \subset \mathcal{H}$ using the first $N$ imaginary ordinates of the Riemann zeros $\{\gamma_k\}_{k=1}^{N}$ with geometrically decaying radii $r_k = 1.5 \cdot 0.4^{k-1}$ for $k \ge 2$:
+\begin{align}
+\rho(a) &= R + \sum_{k=2}^{N} r_k \cos\left(\frac{\pi a}{\gamma_k}\right), \qquad Z(a) = \sum_{k=2}^{N} r_k \sin\left(\frac{\pi a}{\gamma_k}\right) \\
+X(a) &= \rho(a) \cos\left(\frac{\pi a}{\gamma_1}\right), \qquad Y(a) = \rho(a) \sin\left(\frac{\pi a}{\gamma_1}\right)
+\end{align}
+Because $\sum_{k=2}^{\infty} r_k = \frac{1.5}{1 - 0.4} = 2.5$, every manifold coordinate $\psi_i^{(t)} = (X_i, Y_i, Z_i)$ is strictly bounded within the solid torus:
+\begin{equation}
+\left(\sqrt{X^2 + Y^2} - R\right)^2 + Z^2 \le r^2, \qquad R = 4.0, \quad r = 2.5
+\end{equation}
+Simultaneously, the spectral coherence filter $F(a) = \prod_{k=1}^{N} \cos^2(\pi a / \gamma_k)$ identifies constructive phase resonances where all zero harmonics align.
+
+\section{Riemannian Gradient Descent and Geodesic RGB Gating}
+Let each thought frame $\mathcal{M}^{(t)}$ consist of $n$ integrated segments $\{\psi_i^{(t)}\}_{i=1}^n$ centered around focal coordinate $i^{(t)}$. To advance from $\mathcal{M}^{(t-1)}$ to $\mathcal{M}^{(t)}$ while remaining on the torus manifold, we apply Riemannian gradient descent with tangent-space projection $\Pi_{\mathcal{T}_{\psi}\mathcal{M}}$ and torus retraction $\mathcal{R}_{\mathcal{M}}$:
+\begin{equation}
+\psi_i^{(t)} = \mathcal{R}_{\mathcal{M}} \left( \psi_i^{(t-1)} - \eta \, \Pi_{\mathcal{T}_{\psi}\mathcal{M}} \nabla_{\psi} \mathcal{L}\big(\psi_i^{(t-1)}\big) \right)
+\end{equation}
+where $\mathcal{L}(\psi) = -\log F(a(\psi)) + \alpha \|\psi - \psi_{\text{target}}\|^2$ drives trajectories toward high-coherence Riemann zero peaks while $\mathcal{R}_{\mathcal{M}}$ clamps radial deviations exceeding $r = 2.5$ back onto the torus boundary.
+
+Between sequential manifolds, the local Hilbert displacement $d_i(t) = \|\psi_i^{(t)} - \psi_i^{(t-1)}\|_{\mathcal{H}}$ is normalized across local extrema $d_{\min}(t)$ and $d_{\max}(t)$ into a dark-to-light scalar $\lambda_i(t) \in [0, 1]$:
+\begin{equation}
+\lambda_i(t) = \frac{d_i(t) - d_{\min}(t)}{d_{\max}(t) - d_{\min}(t) + \epsilon}
+\end{equation}
+Multiplying each RGB channel by $\lambda_i(t)$ produces the cubic gate $\lambda_i(t)^3 (r_i g_i b_i)$. Stationary segments remain ``dark'' ($\lambda_i \approx 0$), enforcing natural neural sparsity, while active geodesic transitions illuminate ($\lambda_i \to 1$) and trigger synaptic firing.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lll}
+\toprule
+\textbf{Architectural Component} & \textbf{Mathematical Primitive} & \textbf{Neuromorphic Function} \\
+\midrule
+Bounding State Space & Solid Torus ($R=4.0, r=2.5$) & Prevents activation runaway / saturation \\
+Coherence Potential & $F(a) = \prod \cos^2(\pi a / \gamma_k)$ & Resonant attractor landscape for descent \\
+Manifold Transition & $\mathcal{R}_{\mathcal{M}}(\psi - \eta \Pi_{\mathcal{T}}\nabla \mathcal{L})$ & Bounded sequential thought generation \\
+RGB Contrast Gate & $\lambda_i(t)^3 (r_i g_i b_i)$ & Sparse event-driven dendritic coincidence \\
+\bottomrule
+\end{tabular}
+\caption{Mapping between Riemann torus geometry and neuromorphic processor primitives.}
+\end{table}
+
+\end{document}

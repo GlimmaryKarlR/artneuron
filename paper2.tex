@@ -1,0 +1,123 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts,bm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{microtype}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  urlcolor=blue,
+  citecolor=blue
+}
+
+\title{Quasi-Periodic Harmonic Addressing and Manifold Transfer in a Neuromorphic Toroidal World Model}
+\author{Karl Roesch}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Continual robotic skill acquisition typically forces a trade-off between capacity (fixed-slot buffers saturate or overwrite) and transfer (isolated task heads fail to reuse prior geometric structure). We present an architecture for an artificial brain: a neuromorphic world model that consolidates, indexes, and transfers robotic skills inside a bounded toroidal manifold ($R = 4.0$, $r = 2.5$) using Riemann zeta-zero harmonic addressing. Each episode is anchored to a continuous coordinate $a \in \mathbb{R}$ and encoded as a decayed multi-frequency Hilbert phase signature $\mathbf{z}(a)$ over Riemann zeros $\gamma_k$, creating an effectively unbounded, collision-aware neighbor space without centroid collapse. As new tasks accumulate, the local harmonic neighborhood densifies; when an unfamiliar task arrives, the system queries nearby phase addresses, blends their prior manifold surfaces via solid-torus retraction, and drives a leak-and-fire soma whose activation $u(t)$ integrates spatial terms, $\lambda_i(t)^3$ RGB luminance gating, and angular velocity. We describe the mathematical formulation, contrastive and predictive training dynamics, and grounded evaluation on Open X-Embodiment fridge-opening trajectories (\texttt{utokyo\_pr2\_opening\_fridge\_dataset}).
+\end{abstract}
+
+\section{Introduction}
+Standard world models often represent memory either as parametric weights---vulnerable to catastrophic forgetting---or as discrete key-value tables whose boundaries must be resized as skill counts grow. Spatial memory projections suffer a related failure mode: collapsing a spatiotemporal rollout $(T, N, 3)$ into a single 3D centroid erases phase distinctions, so unrelated skills that happen to occupy similar coordinates inside a bounding volume can collide.
+
+Our design treats \emph{addressing} and \emph{manifold synthesis} as coupled but distinct operations:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Quasi-periodic harmonic keys:} A scalar coordinate $a$ maps through incommensurate frequencies $\pi a / \gamma_k$ to form a dense, non-repeating signature space capable of indexing arbitrarily many episodes while preserving graded neighbor similarity.
+  \item \textbf{Bounded geometric values:} Rollouts evolve as multi-segment surfaces embedded on nested tori and retracted into a solid bounding torus ($R = 4.0$, $r = 2.5$).
+  \item \textbf{Luminance-gated neuromorphic readout:} A stateful soma integrates spatial projections, cubically gated RGB motion contrast $\lambda_i(t)^3$, and angular velocity terms to emit spikes and guide consolidation.
+\end{itemize}
+
+\section{Architecture and Mathematical Formulation}
+
+\subsection{Riemann Phase-Signature Addressing}
+Given the first $K$ non-trivial Riemann zeta zero imaginary parts $\{\gamma_k\}_{k=1}^{K}$ and geometric decay $\alpha = 0.4$, a continuous address $a$ is encoded as a decayed multi-frequency complex harmonic vector:
+\begin{equation}
+  \mathbf{z}(a) = \Big( w_k \, e^{i \pi a / \gamma_k} \Big)_{k=1}^{K},
+  \qquad w_0 = 1.0,\quad w_k = 1.5\,\alpha^{k-1}\ (k \ge 1).
+\end{equation}
+Neighbor relationships are measured via normalized Hermitian cosine similarity:
+\begin{equation}
+  S(a_i, a_j) = \frac{\operatorname{Re}\langle \mathbf{z}(a_i), \mathbf{z}(a_j) \rangle}{\|\mathbf{z}(a_i)\|_2 \, \|\mathbf{z}(a_j)\|_2 + \epsilon}.
+\end{equation}
+Because the frequencies are quasi-periodic, the address space does not impose a hard capacity ceiling. Instead, neighborhood density is an emergent property of experience: as the brain learns more tasks, its local harmonic graph gains denser positive edges and sharper hard-negative boundaries.
+
+\subsection{Coherence Landscape and Toroidal Retraction}
+A windowed log-coherence filter defines resonant regions along $a$:
+\begin{equation}
+  \log F(a) = \sum_{k=1}^{K} 2 \log \max\!\left(\left|\cos\frac{\pi a}{\gamma_k}\right|, \tau\right).
+\end{equation}
+Segment coordinates $\mathbf{a}_t \in \mathbb{R}^N$ advance by finite-difference descent on $-F(a)$, embed onto a nested-torus projection $\Psi(\mathbf{a}_t) \in \mathbb{R}^{N \times 3}$, and retract into the solid bounding torus $\mathcal{T}_{R,r}$:
+\begin{equation}
+  \mathcal{R}_{R,r}(\mathbf{x}) : (\rho - R)^2 + z^2 \le r^2,
+  \qquad \rho = \sqrt{x^2 + y^2}.
+\end{equation}
+Retraction guarantees geometric stability---preventing runaway extrapolation during transfer---while preserving local surface curvature.
+
+\subsection{Neuromorphic Activation and $\lambda_i(t)^3$ Gating}
+Between consecutive manifold states $\Psi_{t-1}$ and $\Psi_t$, per-segment displacement magnitudes $d_i = \|\psi_{t,i} - \psi_{t-1,i}\|_2$ are min-max normalized to produce the luminance gate $\lambda_i(t) \in [0, 1]$. Cubing $\lambda_i(t)$ suppresses minor drift while amplifying salient visual-geometric transitions. The soma drive combines spatial weights $\mathbf{w}$, pose inputs $(x_i, z_i)$, RGB pools $(r_i, g_i, b_i)$, phase offsets $\bm{\theta}$, and velocity products $(v_{x,i}, v_{y,i}, v_{z,i})$:
+\begin{align}
+  d(t) &= 2\tanh\!\Big(
+    \overline{\mathbf{w}\odot\mathbf{x}_t\odot\mathbf{z}_t}
+    + \overline{\bm{\lambda}_t^3 \odot \mathbf{r}_t \odot \mathbf{g}_t \odot \mathbf{b}_t}
+    + \overline{\bm{\theta}}
+    + \overline{\mathbf{v}_{x,t}\odot\mathbf{v}_{y,t}\odot\mathbf{v}_{z,t}}
+    + b
+  \Big), \\
+  u(t) &= \gamma\, u(t-1)\big(1 - s(t-1)\big) + \eta\, d(t),
+  \qquad s(t) = \mathbb{I}[u(t) \ge v_{\mathrm{th}}].
+\end{align}
+
+\section{Neighbor-Driven Consolidation and Zero-Shot Manifold Transfer}
+When a new task $E_{\mathrm{new}}$ arrives with initial address $a_0$, transfer proceeds in four stages, summarized in Table~\ref{tab:transfer}.
+
+\begin{table}[h!]
+\centering
+\caption{Four-stage neighbor-driven consolidation and manifold transfer pipeline.}
+\label{tab:transfer}
+\begin{tabular}{@{}p{3.0cm}p{4.8cm}p{6.0cm}@{}}
+\toprule
+\textbf{Stage} & \textbf{Operation} & \textbf{Role in Continual Learning} \\
+\midrule
+1. Harmonic Retrieval & Query address memory for top-$k$ neighbors by $S(a_0, a_m)$ & Finds prior skills sharing multi-scale phase alignment rather than mere 3D overlap \\
+2. Manifold Blending & Mix prior surface $\Psi_{\mathrm{prior}}(t)$ into $\Psi_t$ followed by $\mathcal{R}_{R,r}$ & Transfers fine-grained geometric resolution (curvature, approach arcs, retraction bounds) \\
+3. Gated Rollout & Drive soma $u(t)$ with new RGB/state deltas and blended geometry & Tests whether prior structure reduces prediction error and stabilizes spike timing \\
+4. Contrastive Consolidation & Update $(\mathbf{w}, b)$ and refine $a$ using near/far pairs & Tightens positive clusters while pushing non-neighbors (cross-split, distant bands) apart \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Crucially, resolution transfer is asymmetric and cumulative: early tasks provide coarse toroidal scaffolding, while later tasks populate intermediate harmonics so novel tasks inherit higher-resolution priors without retraining the entire world model from scratch.
+
+\section{Training Protocol and Data Grounding}
+To pair near-neighbor and non-neighbor supervision without synthetic-only bias, the pipeline grounds episodes in Open X-Embodiment / RLDS trajectories---specifically \texttt{utokyo\_pr2\_opening\_fridge\_dataset} (\texttt{1.0.0/*.tfrecord-*} shards)---pooling RGB frames into $N$ segments and deriving velocities from state deltas.
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Near neighbors ($y = +1$):} Episodes sharing split/source provenance within a tight harmonic band, encouraging high phase cosine similarity.
+  \item \textbf{Non-neighbors ($y = -1$):} Cross-split windows, distinct source links/tasks, or wide harmonic separations, preventing address collapse.
+  \item \textbf{Joint objectives:} Contrastive address alignment, next-step luminance/state prediction error, and firing-rate sparsity regularization around a target spike rate.
+  \item \textbf{Runtime and caching:} Because TensorFlow shard decoding is environment-sensitive, separating shard decoding into a cached \texttt{.npz} representation from repeated training epochs keeps experimentation reproducible.
+\end{itemize}
+
+\section{Limitations, Failure Modes, and Open Questions}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Windowed coherence scaling:} Global products of $\cos^2(\pi a / \gamma_k)$ underflow across wide intervals, requiring log-space normalization and local windows for both plotting and gradient steps.
+  \item \textbf{Finite-difference contrastive cost:} Perturbing individual addresses $a_i$ via finite differences scales poorly as episode counts grow; replacing it with vectorized complex-phase gradients or a learned encoder $E(\mathrm{obs}) \to a$ is necessary for large-scale deployment.
+  \item \textbf{3D visual occlusion:} Retracting many surfaces into a single solid torus makes raw 3D rendering appear sparse unless background episodes are visualized as spines or sampled cross-sections.
+  \item \textbf{Cross-embodiment domain shift:} Transferring fridge-opening manifolds to unrelated manipulation tasks will test whether harmonic similarity still correlates with functional utility, or whether task-conditioned adapters are required.
+\end{itemize}
+
+\section{Conclusion}
+Encoding robotic skills as continuous Riemann phase signatures inside a retracted toroidal world model offers a practical middle ground between rigid replay buffers and monolithic weights. As the neighbor graph thickens, incoming tasks can immediately borrow prior manifold resolution while preserving collision-aware addressability for future growth.
+
+\end{document}

@@ -1,0 +1,7 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Raw Open X-Embodiment TFRecord shards (~371 MB); cached 24-episode .npz is tracked instead.
+1.0.0/
