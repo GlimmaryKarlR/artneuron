@@ -100,6 +100,28 @@ from an open-source LLM:
       identical retrieval; verified against a scalar reference sweep. All four reproducible
       scripts pass end-to-end.
 
+### 5. Online LLM response learning on the language torus (in progress — Dec 28)
+
+Rationale: instead of baking many static model weights into the robot, use existing
+action/label anchors and prompt an LLM at run/teaching time; skim/rank responses relative to
+the task and write the selected responses onto $\mathcal{T}_{\mathrm{lang}}$ as new
+manifolds. The deployed brain grows as a small skill package (`.npz`), while the generator
+can be swapped.
+
+- [x] Add local `distilgpt2` text generation in `llm_manifolds.py` (tied-weights logits over
+      the existing safetensors load; no extra model dependency).
+- [x] Add `artneuron_robot.py learn` loop: prompt -> generate N candidates -> embed/score
+      against task+label (and duplicate penalty) -> keep top K -> write as
+      `SkillRecord` language manifolds anchored to action/label addresses -> export brain package.
+- [ ] Feed live video observations into the learn loop (auto-label from current nearest action
+      manifold / operator label, then record responses during operation).
+- [ ] Add pluggable generators (Ollama/local HTTP/OpenAI-compatible endpoint) behind the same
+      `generate()` interface.
+- [ ] Add response-quality filters and consolidation (dedupe by cosine, decay/merge stale
+      records, human confirmation gate for robotic actions).
+- [ ] Evaluate: does online response recording improve task-phrase retrieval and operator-rated
+      response usefulness over the static demo labels?
+
 ## Geometry Notes (established Dec 28)
 
 Original Hilbert bound: $\sum_{k\ge 2} 1.5\cdot 0.4^{k-1} = 2.5$, so embedding points are

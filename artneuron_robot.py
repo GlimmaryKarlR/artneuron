@@ -377,6 +377,112 @@ def load_brain_package(path: str | Path, embedding_backend: str = "gpt2") -> td.
     return brain
 
 
+def _normalize_response(text: str, prompt: str) -> str:
+    """Trim a generated continuation into a short response/phrase."""
+    t = text.replace(prompt, "", 1) if text.startswith(prompt) else text
+    t = t.strip()
+    # Drop prompt-echo lines common with small GPT-2 models.
+    lines = [ln.strip() for ln in t.splitlines() if ln.strip()]
+    drop_prefixes = ("task:", "task label:", "short robot action response:", "response:")
+    lines = [ln for ln in lines if not ln.lower().startswith(drop_prefixes)]
+    t = " ".join(lines)
+    t = " ".join(t.strip().split())
+    for sep in [". ", "?", "!", ";", "\n"]:
+        if sep in t:
+            t = t.split(sep)[0].strip()
+            break
+    # Remove repeated trailing words (small-model degeneration).
+    words = t.split()
+    if len(words) > 6:
+        dedup = []
+        for w in words:
+            if len(dedup) >= 2 and dedup[-1].lower() == w.lower() and dedup[-2].lower() == w.lower():
+                continue
+            dedup.append(w)
+        words = dedup
+    return " ".join(words)[:160].strip(" -:,")
+
+
+def learn_task_responses(
+    brain: td.DualTorusBrain,
+    label: str,
+    task: str,
+    n_candidates: int = 6,
+    keep: int = 3,
+    max_new_tokens: int = 24,
+    temperature: float = 0.8,
+    a_act: float | None = None,
+    a_lang: float | None = None,
+) -> list[dict[str, object]]:
+    """Generate candidate responses with the local LLM, rank them, and write top ones to T_lang.
+
+    This is the online "prompt -> skim -> categorize/record" loop: the LLM produces
+    candidates, but the brain keeps only responses that align with the task/label and
+    stores them as language-torus manifolds anchored to an action address.
+    """
+    if brain.encoder is None:
+        raise RuntimeError("learn_task_responses requires embedding_backend='gpt2' (local LLM encoder)")
+
+    # Anchor near an existing same-label record when available.
+    same = [r for r in brain.records if r.label.split("__")[0] == label or r.label == label]
+    base_a_act = float(a_act if a_act is not None else (same[0].a_act if same else td.RIEMANN_ZEROS[len(brain.records) % len(td.RIEMANN_ZEROS)]))
+    base_a_lang = float(a_lang if a_lang is not None else (same[0].a_lang if same else base_a_act + 2.2))
+
+    prompt = f"Robot task: {task}. Robot response:"
+    candidates: list[str] = []
+    for i in range(max(1, n_candidates)):
+        raw = brain.encoder.generate(prompt, max_new_tokens=max_new_tokens, temperature=temperature, top_k=40, seed=100 + i)
+        cleaned = _normalize_response(raw, prompt)
+        if len(cleaned) < 8:
+            continue
+        if cleaned.lower() in {c.lower() for c in candidates}:
+            continue
+        # Skip echoes of the task/prompt.
+        if cleaned.lower() in task.lower() or task.lower() in cleaned.lower() and len(cleaned) < len(task) + 8:
+            continue
+        candidates.append(cleaned)
+
+    task_emb = brain.embed_text(task)
+    label_emb = brain.embed_text(label.replace("_", " "))
+    ranked = []
+    for cand in candidates:
+        emb = brain.embed_text(cand)
+        sem_task = float(np.dot(task_emb, emb) / ((np.linalg.norm(task_emb) * np.linalg.norm(emb)) + 1e-12))
+        sem_label = float(np.dot(label_emb, emb) / ((np.linalg.norm(label_emb) * np.linalg.norm(emb)) + 1e-12))
+        # Penalize near-duplicates of existing records.
+        dup = max((float(np.dot(emb, r.embedding) / ((np.linalg.norm(emb) * np.linalg.norm(r.embedding)) + 1e-12)) for r in brain.records), default=0.0)
+        score = 0.65 * sem_task + 0.25 * sem_label - 0.20 * max(0.0, dup - 0.92)
+        ranked.append({"response": cand, "score": round(score, 6), "semantic_task": round(sem_task, 6), "duplicate": round(dup, 6)})
+    ranked.sort(key=lambda x: float(x["score"]), reverse=True)
+
+    kept = []
+    for i, item in enumerate(ranked[: max(1, keep)]):
+        resp = str(item["response"])
+        rec_label = f"{label}__learned_{len(brain.records):02d}"
+        a_act_i = base_a_act + 0.05 * i
+        a_lang_i = base_a_lang + 0.08 * i
+        lang_surface = brain.token_manifold(resp, a_lang_i, t_len=24, n_seg=20)
+        # Action surface starts as a stable anchor around the task address; real video can replace it later.
+        grid_a = a_act_i + np.linspace(-2.5, 2.5, 20)
+        base_act = td.embed_manifold_segment(grid_a, td.RIEMANN_ZEROS, td.R_MAJOR, r_scale=0.35)
+        act_surface = np.stack([
+            td.torus_retraction(base_act + 0.10 * np.sin(0.25 * t + np.linspace(0, np.pi, 20))[:, None],
+                                R=td.R_MAJOR, r_max=td.R_MINOR_BOUND)
+            for t in range(24)
+        ], axis=0)
+        brain.add_skill(
+            label=rec_label,
+            phrase=resp,
+            a_act=a_act_i,
+            a_lang=a_lang_i,
+            action_surface=act_surface,
+            lang_surface=lang_surface,
+            spike_rate=0.0,
+        )
+        kept.append({**item, "label": rec_label, "a_act": round(a_act_i, 6), "a_lang": round(a_lang_i, 6)})
+    return kept
+
+
 def _emit_jsonl(decisions: Iterator[RuntimeDecision]) -> int:
     n = 0
     for d in decisions:
@@ -428,6 +534,19 @@ def build_parser() -> argparse.ArgumentParser:
     viz.add_argument("--max-skills", type=int, default=24)
     viz.add_argument("--show", action="store_true")
 
+    learn = sub.add_parser("learn", help="Prompt local LLM, rank responses, and record them on the language torus")
+    learn.add_argument("--label", required=True, help="Task/action label anchor")
+    learn.add_argument("--task", required=True, help="Task description / prompt to respond to")
+    learn.add_argument("--n", type=int, default=6, help="Number of candidate responses to generate")
+    learn.add_argument("--keep", type=int, default=3, help="Top responses to record")
+    learn.add_argument("--backend", choices=["gpt2"], default="gpt2")
+    learn.add_argument("--brain", default=None, help="Existing brain package to extend")
+    learn.add_argument("--out", required=True, help="Output brain package directory")
+    learn.add_argument("--max-new-tokens", type=int, default=24)
+    learn.add_argument("--temperature", type=float, default=0.8)
+    learn.add_argument("--a-act", type=float, default=None)
+    learn.add_argument("--a-lang", type=float, default=None)
+
     return p
 
 
@@ -460,6 +579,23 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as e:
                 print(f"[artneuron] grounded skills not included: {e}", file=sys.stderr)
         td.visualize_skill_manifolds(brain, save_path=args.out, show_window=args.show, max_skills=args.max_skills)
+        return 0
+
+    if args.cmd == "learn":
+        brain = load_brain_package(args.brain, embedding_backend=args.backend) if args.brain else td.build_demo_brain(embedding_backend=args.backend)
+        kept = learn_task_responses(
+            brain,
+            label=args.label,
+            task=args.task,
+            n_candidates=args.n,
+            keep=args.keep,
+            max_new_tokens=args.max_new_tokens,
+            temperature=args.temperature,
+            a_act=args.a_act,
+            a_lang=args.a_lang,
+        )
+        out = save_brain_package(brain, args.out)
+        print(json.dumps({"saved_to": str(out), "kept": kept, "total_skills": len(brain.records)}, indent=2))
         return 0
 
     config = RuntimeConfig(

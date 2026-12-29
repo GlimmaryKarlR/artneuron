@@ -128,6 +128,66 @@ class GPT2ManifoldEncoder:
             self._save_cache()
         return self._cache[key].copy()
 
+    def _logits_last(self, ids: list[int]) -> torch.Tensor:
+        """Logits for the next token given a prefix (uses tied wte as lm_head)."""
+        if not ids:
+            ids = [self.tokenizer.bos_token_id or 0]
+        ids = ids[-1024:]
+        tok = torch.tensor([ids], dtype=torch.long)
+        pos = torch.arange(len(ids), dtype=torch.long).unsqueeze(0)
+        h = self.wte[tok] + self.wpe[pos]
+        mask = torch.tril(torch.ones(len(ids), len(ids), dtype=torch.bool))
+        w = self.weights
+        for layer in range(self.n_layer):
+            p = f"transformer.h.{layer}"
+            ln1 = _layer_norm(h, w[f"{p}.ln_1.weight"], w[f"{p}.ln_1.bias"])
+            qkv = ln1 @ w[f"{p}.attn.c_attn.weight"] + w[f"{p}.attn.c_attn.bias"]
+            q, k, v = qkv.split(self.n_embd, dim=-1)
+            q = q.view(1, -1, self.n_head, self.head_dim).transpose(1, 2)
+            k = k.view(1, -1, self.n_head, self.head_dim).transpose(1, 2)
+            v = v.view(1, -1, self.n_head, self.head_dim).transpose(1, 2)
+            scores = (q @ k.transpose(-1, -2)) / math.sqrt(self.head_dim)
+            scores = scores.masked_fill(~mask, float("-inf"))
+            attn = torch.softmax(scores, dim=-1)
+            out = (attn @ v).transpose(1, 2).contiguous().view(1, -1, self.n_embd)
+            h = h + (out @ w[f"{p}.attn.c_proj.weight"] + w[f"{p}.attn.c_proj.bias"])
+            ln2 = _layer_norm(h, w[f"{p}.ln_2.weight"], w[f"{p}.ln_2.bias"])
+            ff = _gelu_new(ln2 @ w[f"{p}.mlp.c_fc.weight"] + w[f"{p}.mlp.c_fc.bias"])
+            h = h + (ff @ w[f"{p}.mlp.c_proj.weight"] + w[f"{p}.mlp.c_proj.bias"])
+        h = _layer_norm(h[0, -1], w["transformer.ln_f.weight"], w["transformer.ln_f.bias"])
+        return h @ self.wte.T  # tied lm_head
+
+    def generate(
+        self,
+        prompt: str,
+        max_new_tokens: int = 24,
+        temperature: float = 0.8,
+        top_k: int = 40,
+        seed: int | None = None,
+    ) -> str:
+        """Small local generator (distilgpt2). Good enough for short task-response candidates."""
+        rng = torch.Generator()
+        if seed is not None:
+            rng.manual_seed(int(seed))
+        ids = self.tokenizer.encode(prompt, add_special_tokens=False)
+        if not ids:
+            ids = [self.tokenizer.bos_token_id or 50256]
+        eos = self.tokenizer.eos_token_id
+        for _ in range(max_new_tokens):
+            logits = self._logits_last(ids) / max(temperature, 1e-5)
+            if top_k and top_k < logits.shape[-1]:
+                vals, idxs = torch.topk(logits, top_k)
+                probs = torch.softmax(vals, dim=-1)
+                pick = idxs[torch.multinomial(probs, 1, generator=rng)]
+            else:
+                probs = torch.softmax(logits, dim=-1)
+                pick = torch.multinomial(probs, 1, generator=rng)
+            token_id = int(pick.item())
+            ids.append(token_id)
+            if eos is not None and token_id == eos:
+                break
+        return self.tokenizer.decode(ids, skip_special_tokens=True)
+
 
 class MiniLMPhraseEncoder:
     """Semantic phrase embeddings from pretrained all-MiniLM-L6-v2 (BERT, 384-d)."""
@@ -229,6 +289,10 @@ class OpenSourceLanguageEncoder:
     def phrase_embedding(self, text: str) -> np.ndarray:
         """Unit-normalized 384-d semantic phrase vector."""
         return self.semantic_encoder.encode(text)
+
+    def generate(self, prompt: str, **kwargs) -> str:
+        """Generate text with the local distilgpt2 model."""
+        return self.token_encoder.generate(prompt, **kwargs)
 
 
 if __name__ == "__main__":
