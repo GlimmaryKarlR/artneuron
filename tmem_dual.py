@@ -236,6 +236,7 @@ class SkillRecord:
     action_surface: np.ndarray  # (T, N, 3)
     lang_surface: np.ndarray    # (T, N, 3)
     spike_rate: float
+    combined_surface: np.ndarray | None = None  # (T, N, 3) aligned action+language response
     token_ids: list[int] | None = None
     tokens: list[str] | None = None
 
@@ -337,6 +338,7 @@ class DualTorusBrain:
         action_surface: np.ndarray,
         lang_surface: np.ndarray,
         spike_rate: float,
+        combined_surface: np.ndarray | None = None,
     ) -> None:
         text = f"{label} {phrase}"
         emb = self.embed_text(text)
@@ -352,6 +354,7 @@ class DualTorusBrain:
                 action_surface=action_surface,
                 lang_surface=lang_surface,
                 spike_rate=float(spike_rate),
+                combined_surface=combined_surface,
                 token_ids=token_ids,
                 tokens=tokens,
             )
@@ -461,6 +464,263 @@ def build_demo_brain(
     return brain
 
 
+def _torus_clearance_margin(action_pts: np.ndarray, lang_pts: np.ndarray) -> float:
+    """Approximate clearance: min distance between sampled surfaces minus zero (positive = separated)."""
+    a = np.asarray(action_pts, dtype=np.float64).reshape(-1, 3)
+    l = np.asarray(lang_pts, dtype=np.float64).reshape(-1, 3)
+    # Subsample for speed.
+    if len(a) > 250:
+        idx = np.linspace(0, len(a) - 1, 250, dtype=int)
+        a = a[idx]
+    if len(l) > 250:
+        idx = np.linspace(0, len(l) - 1, 250, dtype=int)
+        l = l[idx]
+    d = a[:, None, :] - l[None, :, :]
+    return float(np.linalg.norm(d, axis=-1).min())
+
+
+def _clamp_translation_to_clearance(
+    base_center: np.ndarray,
+    offset: np.ndarray,
+    act_surface: np.ndarray,
+    lang_surface: np.ndarray,
+    min_gap: float = 0.08,
+) -> np.ndarray:
+    """Scale translation down so moved language surface does not overlap action surface."""
+    off = np.asarray(offset, dtype=np.float64).copy()
+    base = np.asarray(base_center, dtype=np.float64)
+    # Try full offset then shrink.
+    for scale in [1.0, 0.75, 0.5, 0.35, 0.2, 0.1, 0.0]:
+        cand = off * scale
+        moved = lang_surface + (cand[None, None, :] if lang_surface.ndim == 3 else cand[None, :])
+        gap = _torus_clearance_margin(act_surface, moved)
+        if gap >= min_gap:
+            return cand
+    return np.zeros(3, dtype=np.float64)
+
+
+def _resample_surface(surf: np.ndarray, t_len: int, n_seg: int) -> np.ndarray:
+    """Resample a (T,N,3) manifold to a common (t_len,n_seg,3) grid for blending."""
+    s = np.asarray(surf, dtype=np.float64)
+    if s.shape[0] != t_len:
+        s = s[np.linspace(0, s.shape[0] - 1, t_len, dtype=int)]
+    if s.shape[1] != n_seg:
+        s = s[:, np.linspace(0, s.shape[1] - 1, n_seg, dtype=int)]
+    return s
+
+
+def _match_and_blend(
+    brain: DualTorusBrain,
+    prompt: str,
+    a_act: float,
+    a_lang_init: float,
+) -> dict[str, object]:
+    """Query the best label match on T_act and phase-align the top neighbor manifolds."""
+    locked_a_lang, neighbors = brain.query_neighbors(prompt, a_act, a_lang_init, top_k=3)
+    if not neighbors:
+        raise ValueError("brain has no skill records")
+    top_score = neighbors[0][0]
+    weights = np.array([max(0.05, s) for s, _ in neighbors], dtype=np.float64)
+    weights /= np.sum(weights)
+    t_len, n_seg = np.asarray(neighbors[0][1].action_surface).shape[:2]
+    act_surfaces = [_resample_surface(r.action_surface, t_len, n_seg) for _, r in neighbors]
+    blended_act = sum(w * s for w, s in zip(weights, act_surfaces))
+
+    link_center = np.array([R_MAJOR, 0.0, 0.0], dtype=np.float64)
+    aligned_lang_surfaces = []
+    phase_deltas = []
+    for (_, rec), act_s in zip(neighbors, act_surfaces):
+        d_phi = np.pi * (locked_a_lang - rec.a_lang) / RIEMANN_ZEROS[0]
+        phase_deltas.append(float(d_phi))
+        lt, ln = np.asarray(rec.lang_surface).shape[:2]
+        rel = _resample_surface(rec.lang_surface, lt, min(ln, n_seg)) - link_center
+        rel = _resample_surface(rel, t_len, n_seg)
+        aligned_lang_surfaces.append(rotate_points_y(rel.reshape(-1, 3), d_phi).reshape(rel.shape) + link_center)
+    blended_lang = sum(w * surf for w, surf in zip(weights, aligned_lang_surfaces))
+    target_phase = float(sum(w * d for w, d in zip(weights, phase_deltas)))
+
+    return {
+        "locked_a_lang": locked_a_lang,
+        "neighbors": neighbors,
+        "top_score": top_score,
+        "weights": weights,
+        "blended_act": blended_act,
+        "blended_lang": blended_lang,
+        "link_center": link_center,
+        "target_phase": target_phase,
+    }
+
+
+def alignment_pose_for_match(
+    brain: DualTorusBrain,
+    prompt: str,
+    a_act: float,
+    a_lang_init: float,
+    min_gap: float = 0.08,
+) -> dict[str, object]:
+    """Compute a non-overlapping move/rotate/evert target pose on label match.
+
+    Used both by the alignment animation and by the streaming robot runtime so
+    the secondary torus visibly moves toward the matched action manifold, rotates
+    into phase alignment, and everts without intersecting action/neighbor surfaces.
+    """
+    m = _match_and_blend(brain, prompt, a_act, a_lang_init)
+    link_center = np.asarray(m["link_center"], dtype=np.float64)
+    blended_act = np.asarray(m["blended_act"], dtype=np.float64)
+    blended_lang = np.asarray(m["blended_lang"], dtype=np.float64)
+
+    act_centroid = blended_act.mean(axis=(0, 1))
+    lang_centroid = blended_lang.mean(axis=(0, 1))
+    desired_offset = act_centroid - lang_centroid
+    # Keep motion mostly in the link plane, bounded, and never overlapping.
+    desired_offset = np.array(
+        [desired_offset[0] * 0.35, desired_offset[1] * 0.35, desired_offset[2] * 0.25],
+        dtype=np.float64,
+    )
+    desired_offset = np.clip(desired_offset, -1.25, 1.25)
+    safe_offset = _clamp_translation_to_clearance(
+        link_center, desired_offset, blended_act, blended_lang, min_gap=min_gap
+    )
+    return {
+        **m,
+        "desired_offset": desired_offset,
+        "safe_offset": safe_offset,
+    }
+
+
+def align_secondary_torus_to_label(
+    brain: DualTorusBrain,
+    prompt: str,
+    a_act: float,
+    a_lang_init: float,
+    frames: int = 90,
+) -> dict[str, np.ndarray | list[str] | float]:
+    """Find label match on main toroid, then move/rotate/evert secondary torus to align.
+
+    Motion phases (per frame tau in [0,1]):
+      - move: translate language torus center toward matched action-manifold centroid
+      - rotate: phase-align language ring to the locked label phase + synchronized sweep
+      - eversion: breathe kappa through a full pulse (inflate/eversion then settle)
+
+    All moves are clamped so sampled action/language surfaces remain non-overlapping.
+    Returns coupled states plus an aligned/combined manifold for generative response.
+    """
+    pose = alignment_pose_for_match(brain, prompt, a_act, a_lang_init)
+    locked_a_lang = pose["locked_a_lang"]
+    neighbors = pose["neighbors"]
+    top_score = float(pose["top_score"])
+    blended_act = np.asarray(pose["blended_act"], dtype=np.float64)
+    blended_lang = np.asarray(pose["blended_lang"], dtype=np.float64)
+    link_center = np.asarray(pose["link_center"], dtype=np.float64)
+    target_phase = float(pose["target_phase"])
+    safe_offset = np.asarray(pose["safe_offset"], dtype=np.float64)
+
+    t_steps = blended_act.shape[0]
+    coupled_seq = []
+    combined_seq = []
+    lang_moved_seq = []
+    breath_seq = []
+    rot_seq = []
+    move_seq = []
+    align_seq = []
+    u_seq = []
+    spk_seq = []
+
+    u_prev = 0.0
+    spk_prev = 0
+    v_th = 0.55
+
+    for f in range(frames):
+        tau = f / max(1, frames - 1)
+        t_idx = f % t_steps
+        # Move: ease-in toward target and settle aligned (no teleport, no return).
+        move_gain = 0.5 - 0.5 * math.cos(math.pi * min(tau, 1.0))  # 0 -> 1
+        move_offset = safe_offset * move_gain
+        # Rotate: align to target phase and settle; small search sweep early.
+        rot_angle = (
+            0.45 * math.sin(2.0 * math.pi * tau)
+            + target_phase * (0.2 + 0.8 * move_gain)
+            + 0.10 * math.sin(2.0 * math.pi * tau) * (1.0 - 0.5 * tau)
+        )
+        # Eversion/breathing: pronounced pulse on match (0 -> 1 -> 0).
+        kappa = 0.5 * (1.0 - math.cos(2.0 * math.pi * tau))
+        eversion = math.sin(math.pi * tau)  # 0..1..0, explicit eversion amplitude
+
+        act_t = blended_act[t_idx]
+        # Apply move + rotate(+eversion twist) to the secondary/language manifold.
+        lang_rel = (blended_lang[t_idx] - link_center)
+        # Eversion adds an extra half-turn twist through the pulse, then returns.
+        eversion_twist = eversion * math.pi * 0.35
+        lang_rot = rotate_points_x(lang_rel, rot_angle)
+        lang_rot = rotate_points_y(lang_rot, eversion_twist)
+        lang_moved = lang_rot + link_center + move_offset
+
+        # Enforce non-overlap at frame level (shrink move if needed).
+        frame_gap = _torus_clearance_margin(act_t, lang_moved)
+        if frame_gap < 0.06:
+            shrink = 0.0
+            for s in [0.75, 0.5, 0.25, 0.0]:
+                cand = lang_rot + link_center + move_offset * s
+                if _torus_clearance_margin(act_t, cand) >= 0.06:
+                    shrink = s
+                    lang_moved = cand
+                    move_offset = move_offset * s
+                    break
+            if shrink == 0.0:
+                lang_moved = lang_rot + link_center
+
+        # Transient coupling pulls toward the shared interior neck without leaving T_act.
+        coupled_t = torus_retraction(
+            (1.0 - 0.35 * kappa) * act_t + 0.35 * kappa * lang_moved,
+            R=R_MAJOR,
+            r_max=R_MINOR_BOUND,
+        )
+
+        disp = np.linalg.norm(coupled_t - act_t, axis=-1)
+        lam_cube = float(np.mean((disp / (np.max(disp) + 1e-8)) ** 3))
+        align_score = float(1.0 / (1.0 + np.linalg.norm(act_t.mean(axis=0) - lang_moved.mean(axis=0))))
+        drive = float(np.tanh(0.8 * top_score + 1.2 * kappa * lam_cube + 0.6 * align_score - 0.45) * 1.6)
+        u_t = 0.65 * u_prev * (1.0 - spk_prev) + 0.35 * drive
+        spk = 1 if u_t >= v_th else 0
+
+        coupled_seq.append(coupled_t)
+        combined_seq.append(0.5 * act_t + 0.5 * coupled_t)
+        lang_moved_seq.append(lang_moved)
+        breath_seq.append(kappa)
+        rot_seq.append(rot_angle)
+        move_seq.append(move_offset)
+        align_seq.append(align_score)
+        u_seq.append(u_t)
+        spk_seq.append(spk)
+        u_prev = u_t
+        spk_prev = spk
+
+    coupled = np.stack(coupled_seq, axis=0)
+    lang_moved = np.stack(lang_moved_seq, axis=0)
+    # Combined manifold = action spine blended with aligned coupled transfer; this is the
+    # "new generative response" substrate (self-learning record can be written from it).
+    combined = np.stack(combined_seq, axis=0)
+
+    return {
+        "locked_a_lang": locked_a_lang,
+        "top_score": top_score,
+        "neighbor_labels": [f"{r.label} ({s:.2f})" for s, r in neighbors],
+        "blended_act": blended_act,
+        "blended_lang": blended_lang,
+        "lang_moved_seq": lang_moved,
+        "coupled_seq": coupled,
+        "combined_manifold": combined,
+        "breath_seq": np.array(breath_seq),
+        "rot_seq": np.array(rot_seq),
+        "move_seq": np.stack(move_seq, axis=0),
+        "align_seq": np.array(align_seq),
+        "u_seq": np.array(u_seq),
+        "spk_seq": np.array(spk_seq),
+        "safe_offset": safe_offset,
+        "target_phase": target_phase,
+    }
+
+
 def compute_coupled_states(
     brain: DualTorusBrain,
     prompt: str,
@@ -468,21 +728,16 @@ def compute_coupled_states(
     a_lang_init: float,
     frames: int = 90,
 ) -> dict[str, np.ndarray | list[str] | float]:
-    locked_a_lang, neighbors = brain.query_neighbors(prompt, a_act, a_lang_init, top_k=3)
-    top_score = neighbors[0][0]
+    """Paper-consistent synchronized Hopf-link coupling cycle (validate_geometry / fridge_grounding).
 
-    weights = np.array([max(0.05, s) for s, _ in neighbors], dtype=np.float64)
-    weights /= np.sum(weights)
-    blended_act = sum(w * r.action_surface for w, (_, r) in zip(weights, neighbors))
-    # Rotate each neighbor's language surface to the locked phase on the link ring
-    # before blending, so their token charts stay in the same angular neighborhood.
-    link_center = np.array([R_MAJOR, 0.0, 0.0])
-    aligned_lang_surfaces = []
-    for _, rec in neighbors:
-        d_phi = np.pi * (locked_a_lang - rec.a_lang) / RIEMANN_ZEROS[0]
-        rel = rec.lang_surface - link_center
-        aligned_lang_surfaces.append(rotate_points_y(rel.reshape(-1, 3), d_phi).reshape(rel.shape) + link_center)
-    blended_lang = sum(w * surf for w, surf in zip(weights, aligned_lang_surfaces))
+    For label-match move/rotate/evert alignment, use align_secondary_torus_to_label.
+    """
+    m = _match_and_blend(brain, prompt, a_act, a_lang_init)
+    top_score = float(m["top_score"])
+    neighbors = m["neighbors"]
+    blended_act = np.asarray(m["blended_act"], dtype=np.float64)
+    blended_lang = np.asarray(m["blended_lang"], dtype=np.float64)
+    link_center = np.asarray(m["link_center"], dtype=np.float64)
 
     t_steps = blended_act.shape[0]
     coupled_seq = []
@@ -502,11 +757,9 @@ def compute_coupled_states(
         rot_angle = 0.45 * math.sin(2.0 * math.pi * tau)
 
         act_t = blended_act[t_idx]
-        # Shift language manifold relative to link center (R_MAJOR, 0, 0), twist, then restore
-        lang_rel = blended_lang[t_idx] - np.array([R_MAJOR, 0.0, 0.0])
-        lang_rot = rotate_points_x(lang_rel, rot_angle) + np.array([R_MAJOR, 0.0, 0.0])
+        lang_rel = blended_lang[t_idx] - link_center
+        lang_rot = rotate_points_x(lang_rel, rot_angle) + link_center
 
-        # Transient coupling pulls toward the shared interior neck without leaving T_act
         coupled_t = torus_retraction(
             (1.0 - 0.35 * kappa) * act_t + 0.35 * kappa * lang_rot,
             R=R_MAJOR,
@@ -528,7 +781,7 @@ def compute_coupled_states(
         spk_prev = spk
 
     return {
-        "locked_a_lang": locked_a_lang,
+        "locked_a_lang": m["locked_a_lang"],
         "top_score": top_score,
         "neighbor_labels": [f"{r.label} ({s:.2f})" for s, r in neighbors],
         "blended_act": blended_act,
@@ -541,6 +794,85 @@ def compute_coupled_states(
     }
 
 
+def self_learn_aligned_response(
+    brain: DualTorusBrain,
+    prompt: str,
+    a_act: float,
+    a_lang_init: float,
+    frames: int = 48,
+    label_prefix: str = "self_learned",
+) -> dict[str, object]:
+    """On label match: align secondary torus, combine manifolds, and record a new response.
+
+    The combined manifold (action + aligned language/coupled transfer) becomes a new
+    skill record. If a local generator is available (distilgpt2 backend), it also
+    generates a short response phrase; otherwise it uses the matched neighbor label.
+    """
+    sim = align_secondary_torus_to_label(brain, prompt, a_act, a_lang_init, frames=frames)
+    neighbors = sim["neighbor_labels"]
+    locked_a_lang = float(sim["locked_a_lang"])
+    combined = np.asarray(sim["combined_manifold"], dtype=np.float64)
+    lang_surface = np.asarray(sim["lang_moved_seq"], dtype=np.float64)
+    action_surface = np.asarray(sim["blended_act"], dtype=np.float64)
+    align_final = float(sim["align_seq"][-1]) if len(sim["align_seq"]) else 0.0
+
+    _, matched_recs = brain.query_neighbors(prompt, a_act, a_lang_init, top_k=3)
+    top_label = matched_recs[0][1].label if matched_recs else prompt[:32]
+    top_phrase = matched_recs[0][1].phrase if matched_recs else prompt
+
+    # Generative response: combine matched action phrase + task prompt; when the
+    # local distilgpt2 generator is available, rank a few candidates against the
+    # task+matched phrase and the combined-manifold alignment drive.
+    phrase = f"{top_phrase} ({prompt})".strip()
+    if brain.encoder is not None and hasattr(brain.encoder, "generate"):
+        try:
+            gen_prompt = f"Robot task: {prompt}. Matched action: {top_phrase}. Robot response:"
+            task_emb = brain.embed_text(f"{prompt} {top_phrase}")
+            candidates = []
+            for i in range(2):
+                raw = brain.encoder.generate(
+                    gen_prompt, max_new_tokens=14, temperature=0.75, top_k=40, seed=len(brain.records) + 100 + i
+                )
+                cleaned = " ".join(
+                    ln.strip() for ln in raw.splitlines()
+                    if ln.strip() and not ln.strip().lower().startswith(("robot task:", "task:", "matched action:", "robot response:"))
+                )
+                cleaned = cleaned.split(".")[0].split("?")[0].strip(" -:,")[:160]
+                if len(cleaned) < 8 or cleaned.lower() == top_phrase.lower():
+                    continue
+                emb = brain.embed_text(cleaned)
+                sim_score = float(np.dot(task_emb, emb) / ((np.linalg.norm(task_emb) * np.linalg.norm(emb)) + 1e-12))
+                candidates.append((sim_score + 0.3 * align_final, cleaned))
+            if candidates:
+                candidates.sort(reverse=True)
+                phrase = candidates[0][1]
+        except Exception:
+            pass
+
+    rec_label = f"{label_prefix}__{top_label}__{len(brain.records):02d}"
+    brain.add_skill(
+        label=rec_label,
+        phrase=phrase,
+        a_act=float(a_act),
+        a_lang=locked_a_lang,
+        action_surface=action_surface,
+        lang_surface=lang_surface,
+        spike_rate=float(np.mean(sim["spk_seq"])) if len(sim["spk_seq"]) else 0.0,
+        combined_surface=combined,
+    )
+
+    return {
+        "label": rec_label,
+        "phrase": phrase,
+        "locked_a_lang": locked_a_lang,
+        "top_score": float(sim["top_score"]),
+        "neighbors": neighbors,
+        "alignment_final": align_final,
+        "move_final": [float(x) for x in np.asarray(sim["move_seq"][-1]).tolist()] if len(sim["move_seq"]) else [0.0, 0.0, 0.0],
+        "combined_manifold": combined,
+    }
+
+
 def animate_dual_tori(
     brain: DualTorusBrain,
     prompt: str = "pull the fridge door open",
@@ -549,17 +881,25 @@ def animate_dual_tori(
     frames: int = 48,
     save_gif: str | None = "dual_tori_motion.gif",
     show_window: bool = True,
+    align_on_match: bool = True,
 ) -> None:
     import matplotlib.animation as animation
     import matplotlib.pyplot as plt
     from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
 
-    sim = compute_coupled_states(brain, prompt, a_act, a_lang_init, frames=frames)
+    sim = (
+        align_secondary_torus_to_label(brain, prompt, a_act, a_lang_init, frames=frames)
+        if align_on_match
+        else compute_coupled_states(brain, prompt, a_act, a_lang_init, frames=frames)
+    )
     blended_act = sim["blended_act"]
-    blended_lang = sim["blended_lang"]
     coupled_seq = sim["coupled_seq"]
+    lang_moved_seq = sim.get("lang_moved_seq")
+    combined = sim.get("combined_manifold")
     breath_seq = sim["breath_seq"]
     rot_seq = sim["rot_seq"]
+    move_seq = sim.get("move_seq")
+    align_seq = sim.get("align_seq")
     u_seq = sim["u_seq"]
     spk_seq = sim["spk_seq"]
     neighbor_labels = sim["neighbor_labels"]
@@ -569,7 +909,7 @@ def animate_dual_tori(
     ax3d = fig.add_subplot(gs[0, 0], projection="3d")
     ax_sig = fig.add_subplot(gs[0, 1])
 
-    AX, AY, AZ = action_torus_mesh(R=R_MAJOR, r=R_MINOR_BOUND, n_phi=28, n_theta=12)
+    AX, AY, AZ = action_torus_mesh(R=R_MAJOR, r=R_MINOR_BOUND, n_phi=18, n_theta=8)
     shared_ring = interior_shared_ring()
 
     def draw_frame(f: int):
@@ -584,32 +924,45 @@ def animate_dual_tori(
 
         kappa = float(breath_seq[f])
         ang = float(rot_seq[f])
+        move = move_seq[f] if move_seq is not None else np.zeros(3)
         LX, LY, LZ = linked_language_torus_mesh(
-            breath_kappa=kappa, phase_rot=ang, n_phi=24, n_theta=10
+            breath_kappa=kappa, phase_rot=ang, n_phi=15, n_theta=7
         )
+        # Move secondary torus (translation) while preserving non-overlap clamp from sim.
+        LX, LY, LZ = LX + move[0], LY + move[1], LZ + move[2]
         ax3d.plot_surface(LX, LY, LZ, color="darkorange", alpha=0.14, linewidth=0, antialiased=True, shade=True)
         ax3d.plot_wireframe(LX, LY, LZ, color="darkorange", alpha=0.55, lw=0.55, rstride=2, cstride=2)
 
         t_idx = f % blended_act.shape[0]
         act_spine = blended_act[t_idx]
-        lang_rel = blended_lang[t_idx] - np.array([R_MAJOR, 0.0, 0.0])
-        lang_spine = rotate_points_x(lang_rel, ang) + np.array([R_MAJOR, 0.0, 0.0])
+        if lang_moved_seq is not None:
+            lang_spine = lang_moved_seq[f]
+        else:
+            lang_rel = sim["blended_lang"][t_idx] - np.array([R_MAJOR, 0.0, 0.0])
+            lang_spine = rotate_points_x(lang_rel, ang) + np.array([R_MAJOR, 0.0, 0.0])
         coup_spine = coupled_seq[f]
 
         ax3d.plot(act_spine[:, 0], act_spine[:, 1], act_spine[:, 2], color="deepskyblue", lw=2.2, label="Action manifold")
-        ax3d.plot(lang_spine[:, 0], lang_spine[:, 1], lang_spine[:, 2], color="gold", lw=2.0, label="Language manifold")
+        ax3d.plot(lang_spine[:, 0], lang_spine[:, 1], lang_spine[:, 2], color="gold", lw=2.0, label="Language manifold (moved/rotated/everted)")
         ax3d.plot(coup_spine[:, 0], coup_spine[:, 1], coup_spine[:, 2], color="crimson", lw=2.5, label="Coupled transfer")
+        if combined is not None:
+            comb_spine = combined[f]
+            ax3d.plot(comb_spine[:, 0], comb_spine[:, 1], comb_spine[:, 2], color="limegreen", lw=1.6, alpha=0.8, label="Combined generative")
 
         ax3d.set_xlim(-6.5, 7.5); ax3d.set_ylim(-6.5, 6.5); ax3d.set_zlim(-4.5, 4.5)
         ax3d.set_box_aspect([1.15, 1.15, 0.8])
         ax3d.set_xlabel("X"); ax3d.set_ylabel("Y"); ax3d.set_zlabel("Z")
-        ax3d.set_title(f"Interlocking Tori | kappa={kappa:.2f} | rot={math.degrees(ang):.0f} deg")
-        ax3d.legend(loc="upper left", fontsize=8)
+        move_mag = float(np.linalg.norm(move))
+        align = float(align_seq[f]) if align_seq is not None else 0.0
+        ax3d.set_title(f"Label match align | move={move_mag:.2f} rot={math.degrees(ang):.0f}° ev={kappa:.2f} align={align:.2f}")
+        ax3d.legend(loc="upper left", fontsize=7)
         ax3d.view_init(elev=24, azim=35 + 0.8 * f)
 
         ax_sig.cla()
         xs = np.arange(f + 1)
-        ax_sig.plot(xs, breath_seq[: f + 1], color="darkorange", lw=1.8, label="Coupling kappa(t)")
+        ax_sig.plot(xs, breath_seq[: f + 1], color="darkorange", lw=1.8, label="Eversion/breath kappa(t)")
+        if align_seq is not None:
+            ax_sig.plot(xs, align_seq[: f + 1], color="limegreen", lw=1.4, label="Alignment")
         ax_sig.plot(xs, u_seq[: f + 1], color="black", lw=1.8, label="Soma u(t)")
         ax_sig.axhline(0.55, color="crimson", ls="--", lw=1.1, label="Threshold")
         spk_idx = np.where(spk_seq[: f + 1] == 1)[0]
@@ -619,7 +972,7 @@ def animate_dual_tori(
         ax_sig.set_xlabel("Frame"); ax_sig.set_ylabel("Amplitude")
         ax_sig.set_title(f"Neighbors: {', '.join(neighbor_labels[:2])}")
         ax_sig.grid(True, alpha=0.3)
-        ax_sig.legend(loc="lower left", fontsize=8)
+        ax_sig.legend(loc="lower left", fontsize=7)
 
     ani = animation.FuncAnimation(fig, draw_frame, frames=frames, interval=80, blit=False)
     fig.canvas.draw()  # force one clean pass before saving/showing

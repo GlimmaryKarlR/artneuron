@@ -113,12 +113,27 @@ can be swapped.
 - [x] Add `artneuron_robot.py learn` loop: prompt -> generate N candidates -> embed/score
       against task+label (and duplicate penalty) -> keep top K -> write as
       `SkillRecord` language manifolds anchored to action/label addresses -> export brain package.
-- [ ] Feed live video observations into the learn loop (auto-label from current nearest action
-      manifold / operator label, then record responses during operation).
+- [x] Label-match secondary-torus alignment (`alignment_pose_for_match`,
+      `align_secondary_torus_to_label`): on a match found on $\mathcal{T}_{\mathrm{act}}$,
+      the secondary torus **moves** (translates toward the matched action/neighbor centroid),
+      **rotates** (phase-aligns to the locked label phase plus synchronized sweep), and
+      **everts** (breathing $\kappa(\tau)$ + eversion twist pulse), with explicit
+      non-overlap clamping against action and neighbor manifolds. The combined
+      action+language coupled manifold creates a `combined_surface` generative response,
+      recorded as a new `SkillRecord` for task self-learning (`self_learn_aligned_response`,
+      `artneuron_robot.py align`).
+- [x] Feed live video observations into the learn loop (`--self-learn` on `run`/`demo`):
+      nearest label match triggers alignment + combined-manifold response, and on a soma
+      spike writes a new self-learned skill with `combined_surface` to the brain package
+      (`--brain-out`), with score threshold, cooldown, and record cap.
+- [x] Speed up `distilgpt2` generation with an exact KV cache (`_forward_chunk`) so online
+      candidate generation is fast enough for the runtime loop.
 - [ ] Add pluggable generators (Ollama/local HTTP/OpenAI-compatible endpoint) behind the same
       `generate()` interface.
 - [ ] Add response-quality filters and consolidation (dedupe by cosine, decay/merge stale
       records, human confirmation gate for robotic actions).
+- [ ] Evaluate: does online response recording improve task-phrase retrieval and operator-rated
+      response usefulness over the static demo labels?
 - [ ] Evaluate: does online response recording improve task-phrase retrieval and operator-rated
       response usefulness over the static demo labels?
 

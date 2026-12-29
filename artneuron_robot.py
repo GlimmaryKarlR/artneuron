@@ -45,6 +45,10 @@ class RuntimeConfig:
     emit_every: int = 1                # emit every N inference steps
     max_frames: int = 0                # 0 = unlimited
     show: bool = False                 # display preview window (requires GUI)
+    self_learn: bool = False           # record aligned combined responses online
+    self_learn_min_score: float = 0.55 # min label-match score to self-learn
+    self_learn_cooldown: int = 24      # frames between online skill writes
+    max_self_learned: int = 64         # cap online records to bound package size
 
 
 @dataclass
@@ -61,6 +65,12 @@ class RuntimeDecision:
     soma_u: float
     spike: int
     firing_rate: float
+    secondary_move: list[float]
+    secondary_rot_deg: float
+    secondary_eversion: float
+    alignment: float
+    generative_response: str
+    self_learned_label: str | None = None
 
 
 def _pool_rgb_frame(frame_rgb: np.ndarray, n_segments: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -120,10 +130,15 @@ def _frame_to_surface(
     return psi.reshape(t_len, n_seg, 3)
 
 
+_LAST_RUNTIME: "DualTorusRuntime | None" = None
+
+
 class DualTorusRuntime:
     """Stateful video-to-decision runtime."""
 
     def __init__(self, config: RuntimeConfig):
+        global _LAST_RUNTIME
+        _LAST_RUNTIME = self
         self.config = config
         self.brain = self._load_or_build_brain()
         self.a_act = float(config.a_act_init)
@@ -133,6 +148,7 @@ class DualTorusRuntime:
         self._b: deque[np.ndarray] = deque(maxlen=config.window)
         self._frame_index = 0
         self._step_index = 0
+        self._last_learn_frame = -10**9
 
     def _load_or_build_brain(self) -> td.DualTorusBrain:
         if self.config.brain_path:
@@ -188,34 +204,7 @@ class DualTorusRuntime:
             # Slow adaptation keeps address stable but allows drift over time.
             self.a_act = 0.95 * self.a_act + 0.05 * nearest.a_act
 
-        # Build a transient record so compute_coupled_states can blend against it.
-        # We temporarily swap in the live action surface as a "live" record.
-        live_label = "live_observation"
-        live_phrase = self.config.prompt
-        live_a_lang = self.a_lang
-        if self.brain.encoder is not None:
-            live_lang = self.brain.token_manifold(live_phrase, live_a_lang, self.config.window, self.config.segments)
-        else:
-            ang = np.linspace(0.0, 2.0 * np.pi, self.config.segments)
-            live_lang = np.stack([
-                np.stack([
-                    td.R_MAJOR + 1.65 * np.cos(ang),
-                    0.12 * np.cos(0.2 * t + ang),
-                    1.65 * np.sin(ang),
-                ], axis=-1) for t in range(self.config.window)
-            ], axis=0)
-
-        live_rec = td.SkillRecord(
-            label=live_label,
-            phrase=live_phrase,
-            a_act=self.a_act,
-            a_lang=live_a_lang,
-            embedding=self.brain.embed_text(live_phrase),
-            action_surface=surface,
-            lang_surface=live_lang,
-            spike_rate=0.0,
-        )
-        # Query neighbors from existing records, then run coupling with live+neighbors.
+        # Query neighbors from existing records; on match, align the secondary torus.
         locked_a_lang, neighbors = self.brain.query_neighbors(
             self.config.prompt, self.a_act, self.a_lang, top_k=3
         )
@@ -225,18 +214,84 @@ class DualTorusRuntime:
             return None
         top_score, top_rec = neighbors[0]
 
-        # Compute a lightweight soma response from the live surface against the top neighbor.
-        neighbor_surface = top_rec.action_surface
-        t = min(surface.shape[0], neighbor_surface.shape[0])
-        disp = np.linalg.norm(surface[:t] - neighbor_surface[:t], axis=-1)
+        # Move/rotate/evert the secondary torus toward the matched action/neighbor
+        # manifolds, with explicit non-overlap clamping on the live action surface.
+        pose = td.alignment_pose_for_match(self.brain, self.config.prompt, self.a_act, locked_a_lang)
+        link_center = np.asarray(pose["link_center"], dtype=np.float64)
+        move = np.asarray(pose["safe_offset"], dtype=np.float64)
+        target_phase = float(pose["target_phase"])
+        cycle = (self._step_index % 24) / 24.0
+        eversion = math.sin(math.pi * cycle)  # 0 -> 1 -> 0
+        rot = target_phase * (0.3 + 0.7 * eversion) + 0.45 * math.sin(2.0 * math.pi * cycle)
+        kappa = 0.5 * (1.0 - math.cos(2.0 * math.pi * cycle))
+
+        t = surface.shape[0]
+        blended_lang = td._resample_surface(np.asarray(pose["blended_lang"]), t, surface.shape[1])
+        lang_rot = td.rotate_points_x(blended_lang - link_center, rot)
+        lang_rot = td.rotate_points_y(lang_rot, eversion * math.pi * 0.35)
+        for scale in (1.0, 0.5, 0.0):
+            cand = lang_rot + link_center + move * scale
+            if td._torus_clearance_margin(surface[:t], cand) >= 0.06:
+                lang_moved = cand
+                move = move * scale
+                break
+        coupled = td.torus_retraction(
+            (1.0 - 0.35 * kappa) * surface[:t] + 0.35 * kappa * lang_moved,
+            R=td.R_MAJOR,
+            r_max=td.R_MINOR_BOUND,
+        )
+        combined = 0.5 * surface[:t] + 0.5 * coupled
+        align_score = float(1.0 / (1.0 + np.linalg.norm(surface[:t].mean(axis=(0, 1)) - lang_moved.mean(axis=(0, 1)))))
+
+        # Single-step soma (stateless per decision for streaming robustness).
+        disp = np.linalg.norm(surface[:t] - coupled, axis=-1)
         lam = disp / (np.max(disp) + 1e-8)
         lam_cube = float(np.mean(lam ** 3))
-        kappa = float(np.clip(top_score, 0.0, 1.0))
-        drive = float(np.tanh(0.8 * top_score + 1.2 * kappa * lam_cube - 0.35) * 1.6)
-        # Single-step soma (stateless per decision for streaming robustness).
-        u = 0.35 * drive
+        drive = float(np.tanh(0.8 * top_score + 1.2 * kappa * lam_cube + 0.6 * align_score - 0.45) * 1.6)
+        u = drive  # streaming steady-state proxy (compute_coupled_states integrates u over time)
         spike = int(u >= 0.55)
         firing = float(np.mean(lam_cube))
+
+        generative_response = top_rec.phrase
+        learned_label = None
+        n_self = sum(1 for r in self.brain.records if r.label.startswith("self_learned__"))
+        if (
+            self.config.self_learn
+            and top_score >= self.config.self_learn_min_score
+            and spike
+            and (self._frame_index - self._last_learn_frame) >= self.config.self_learn_cooldown
+            and n_self < self.config.max_self_learned
+        ):
+            phrase = generative_response
+            if self.brain.encoder is not None and hasattr(self.brain.encoder, "generate"):
+                try:
+                    gen_prompt = f"Robot task: {self.config.prompt}. Matched action: {top_rec.phrase}. Robot response:"
+                    raw = self.brain.encoder.generate(
+                        gen_prompt, max_new_tokens=16, temperature=0.75, top_k=40,
+                        seed=len(self.brain.records) + 100,
+                    )
+                    cleaned = " ".join(
+                        ln.strip() for ln in raw.splitlines()
+                        if ln.strip() and not ln.strip().lower().startswith(("robot task:", "task:", "matched action:", "robot response:"))
+                    )
+                    cleaned = cleaned.split(".")[0].strip(" -:,")[:160]
+                    if len(cleaned) >= 8:
+                        phrase = cleaned
+                except Exception:
+                    pass
+            learned_label = f"self_learned__{top_rec.label}__{len(self.brain.records):02d}"
+            self.brain.add_skill(
+                label=learned_label,
+                phrase=phrase,
+                a_act=self.a_act,
+                a_lang=locked_a_lang,
+                action_surface=surface[:t],
+                lang_surface=lang_moved,
+                spike_rate=float(spike),
+                combined_surface=np.asarray(combined, dtype=np.float64),
+            )
+            self._last_learn_frame = self._frame_index
+            generative_response = phrase
 
         return RuntimeDecision(
             timestamp=time.time(),
@@ -251,6 +306,12 @@ class DualTorusRuntime:
             soma_u=round(u, 6),
             spike=spike,
             firing_rate=round(firing, 6),
+            secondary_move=[round(float(x), 6) for x in move.tolist()],
+            secondary_rot_deg=round(math.degrees(rot), 3),
+            secondary_eversion=round(eversion, 6),
+            alignment=round(align_score, 6),
+            generative_response=generative_response,
+            self_learned_label=learned_label,
         )
 
 
@@ -340,6 +401,7 @@ def save_brain_package(brain: td.DualTorusBrain, out_dir: str | Path) -> Path:
             action_surface=rec.action_surface,
             lang_surface=rec.lang_surface,
             spike_rate=rec.spike_rate,
+            **({"combined_surface": rec.combined_surface} if rec.combined_surface is not None else {}),
         )
         manifest.append({"file": name, "label": rec.label, "phrase": rec.phrase})
     (out / "manifest.json").write_text(json.dumps({"skills": manifest}, indent=2))
@@ -363,6 +425,7 @@ def load_brain_package(path: str | Path, embedding_backend: str = "gpt2") -> td.
                     action_surface=data["action_surface"],
                     lang_surface=data["lang_surface"],
                     spike_rate=float(data["spike_rate"]),
+                    combined_surface=data["combined_surface"] if "combined_surface" in data else None,
                 )
             )
     # If stored embeddings don't match the active encoder dimension, re-embed phrases.
@@ -513,6 +576,10 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--backend", choices=["gpt2", "hash"], default=RuntimeConfig.embedding_backend)
         sp.add_argument("--brain", default=None, help="Path to exported brain package directory")
         sp.add_argument("--max-frames", type=int, default=0)
+        sp.add_argument("--self-learn", action="store_true", help="Record aligned combined responses online")
+        sp.add_argument("--self-learn-min-score", type=float, default=RuntimeConfig.self_learn_min_score)
+        sp.add_argument("--self-learn-cooldown", type=int, default=RuntimeConfig.self_learn_cooldown)
+        sp.add_argument("--brain-out", default=None, help="Save the (possibly self-learned) brain package here on exit")
 
     run = sub.add_parser("run", help="Run on a camera index / video file / stream URL")
     run.add_argument("--source", default="0")
@@ -546,6 +613,15 @@ def build_parser() -> argparse.ArgumentParser:
     learn.add_argument("--temperature", type=float, default=0.8)
     learn.add_argument("--a-act", type=float, default=None)
     learn.add_argument("--a-lang", type=float, default=None)
+
+    align = sub.add_parser("align", help="On label match, move/rotate/evert secondary torus and record a self-learned response")
+    align.add_argument("--prompt", required=True, help="Task/prompt used to find matching label/manifolds")
+    align.add_argument("--a-act", type=float, required=True, help="Action address on main toroid")
+    align.add_argument("--a-lang", type=float, default=14.13, help="Initial language address")
+    align.add_argument("--backend", choices=["gpt2", "hash"], default="hash")
+    align.add_argument("--brain", default=None, help="Existing brain package to extend")
+    align.add_argument("--out", required=True, help="Output brain package directory")
+    align.add_argument("--frames", type=int, default=48)
 
     return p
 
@@ -598,6 +674,23 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"saved_to": str(out), "kept": kept, "total_skills": len(brain.records)}, indent=2))
         return 0
 
+    if args.cmd == "align":
+        brain = load_brain_package(args.brain, embedding_backend=args.backend) if args.brain else td.build_demo_brain(embedding_backend=args.backend)
+        result = td.self_learn_aligned_response(
+            brain,
+            prompt=args.prompt,
+            a_act=args.a_act,
+            a_lang_init=args.a_lang,
+            frames=args.frames,
+        )
+        out = save_brain_package(brain, args.out)
+        # Don't dump the manifold array in JSON.
+        summary = {k: v for k, v in result.items() if k != "combined_manifold"}
+        summary["saved_to"] = str(out)
+        summary["total_skills"] = len(brain.records)
+        print(json.dumps(summary, indent=2))
+        return 0
+
     config = RuntimeConfig(
         source=getattr(args, "source", "0"),
         prompt=args.prompt,
@@ -608,6 +701,9 @@ def main(argv: list[str] | None = None) -> int:
         embedding_backend=args.backend,
         brain_path=args.brain,
         max_frames=args.max_frames,
+        self_learn=args.self_learn,
+        self_learn_min_score=args.self_learn_min_score,
+        self_learn_cooldown=args.self_learn_cooldown,
     )
 
     signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
@@ -615,6 +711,9 @@ def main(argv: list[str] | None = None) -> int:
         n = _emit_jsonl(run_demo(config, steps=args.steps))
     else:
         n = _emit_jsonl(run_video(config))
+    if args.brain_out and _LAST_RUNTIME is not None:
+        out = save_brain_package(_LAST_RUNTIME.brain, args.brain_out)
+        print(f"[artneuron] saved brain ({len(_LAST_RUNTIME.brain.records)} skills) to {out}", file=sys.stderr)
     print(f"[artneuron] emitted {n} decisions", file=sys.stderr)
     return 0
 

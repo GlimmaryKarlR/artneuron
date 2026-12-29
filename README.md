@@ -60,7 +60,11 @@ forward passes; no environment upgrade is needed.
 
 The `artneuron_robot.py` runtime reads a camera/video stream, pools RGB frames into a
 rolling action-torus surface, locks the language torus with the real LLM embeddings, and
-emits JSONL decisions (top label/phrase, locked address, neighbors, soma/spike state).
+emits JSONL decisions (top label/phrase, locked address, neighbors, soma/spike state, plus
+the secondary torus move/rotation/eversion, alignment score, and combined generative response).
+When a label matches on the action toroid, the secondary torus moves, rotates, and everts to
+align with the matched manifolds/neighbors without overlapping them; the combined action +
+language manifold is recorded back as a self-learned skill for the task.
 
 ```bash
 # install (on the robot)
@@ -77,11 +81,18 @@ python3 artneuron_robot.py export-brain --out ./brain_package --backend gpt2
 python3 artneuron_robot.py run --source 0 --prompt "observe the scene and describe the action"
 python3 artneuron_robot.py run --source /path/to/video.mp4 --backend gpt2
 python3 artneuron_robot.py run --source rtsp://camera.local/stream --brain ./brain_package
+
+# online self-learning: on matched label + soma spike, write aligned combined manifold
+python3 artneuron_robot.py run --source 0 --backend gpt2 --self-learn --brain-out ./brain_package
+
+# one-shot label-match alignment + generative response recording
+python3 artneuron_robot.py align --prompt "pull the fridge door open" --a-act 25.01 --backend gpt2 --out ./brain_package
 ```
 
 Each JSONL line contains the fields a robot controller can consume:
 `timestamp, frame_index, prompt, a_act, locked_a_lang, top_score, neighbors, top_label,
-top_phrase, soma_u, spike, firing_rate`.
+top_phrase, soma_u, spike, firing_rate, secondary_move, secondary_rot_deg,
+secondary_eversion, alignment, generative_response, self_learned_label`.
 
 Deployment artifacts:
 - `pyproject.toml` — installable package (`pip install -e .`, console script `artneuron-robot`).
