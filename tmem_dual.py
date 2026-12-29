@@ -564,7 +564,7 @@ def animate_dual_tori(
     spk_seq = sim["spk_seq"]
     neighbor_labels = sim["neighbor_labels"]
 
-    fig = plt.figure(figsize=(13.5, 6.0))
+    fig = plt.figure(figsize=(6.75, 3.0), dpi=100)
     gs = fig.add_gridspec(1, 2, width_ratios=[1.45, 1.0])
     ax3d = fig.add_subplot(gs[0, 0], projection="3d")
     ax_sig = fig.add_subplot(gs[0, 1])
@@ -621,13 +621,13 @@ def animate_dual_tori(
         ax_sig.grid(True, alpha=0.3)
         ax_sig.legend(loc="lower left", fontsize=8)
 
-    ani = animation.FuncAnimation(fig, draw_frame, frames=frames, interval=60, blit=False)
+    ani = animation.FuncAnimation(fig, draw_frame, frames=frames, interval=80, blit=False)
     fig.canvas.draw()  # force one clean pass before saving/showing
     if save_gif:
         def _progress(i, n):
             if i % 10 == 0 or i == n - 1:
                 print(f"[gif] frame {i + 1}/{n}", flush=True)
-        ani.save(save_gif, writer="pillow", fps=15, progress_callback=_progress)
+        ani.save(save_gif, writer="pillow", fps=12, dpi=80, progress_callback=_progress)
         print(f"Saved animation to {save_gif}", flush=True)
     if show_window and plt.get_backend().lower() != "agg":
         plt.show()
