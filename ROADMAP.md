@@ -27,7 +27,8 @@ from an open-source LLM:
 | `tmem.py`, `tmem1.py` | RLDS/TFRecord fridge loader, contrastive address training, dashboard | Working; `tmem1.py` most complete |
 | `1.0.0/*.tfrecord-*`, `fridge_episodes_cache.npz` | Open X-Embodiment `utokyo_pr2_opening_fridge_dataset` + cached windows | Data ready |
 | `paper2.tex`, `Figure_1.png`–`Figure_6.png` | Single-torus world model paper and figures | Draft |
-| `tmem_dual.py` | Dual interlocking tori: `DualTorusBrain`, `token_manifold`, `compute_coupled_states`, animation | Linked geometry fixed; GPT-2/MiniLM default, hash baseline optional |
+| `tmem_dual.py` | Dual interlocking tori: `DualTorusBrain`, `token_manifold`, label-match alignment, `compute_coupled_states` | Linked geometry fixed; GPT-2/MiniLM default, hash baseline optional |
+| `viz_tori.py` | Fast NumPy + Pillow ghosted-solid/wireframe renderer for tori, alignment animation, and skill manifold placement | Complete (Dec 29) |
 | `llm_manifolds.py`, `validate_llm_manifolds.py` | Real GPT-2 token + MiniLM semantic encoders, cached forward passes, retrieval validation | Complete (Milestone 2) |
 | `paper3_figures.py`, `fridge_grounding.py` | Reproducible `Figure_7`–`Figure_10` and real-episode grounding/evaluation | Complete (Milestones 1 & 3) |
 | `validate_geometry.py` | Hopf-link clearance, linking number, retraction invariants, paper/code consistency, sweep benchmark | Complete (Milestone 4) |

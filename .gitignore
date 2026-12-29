@@ -5,3 +5,6 @@ __pycache__/
 
 # Raw Open X-Embodiment TFRecord shards (~371 MB); cached 24-episode .npz is tracked instead.
 1.0.0/
+
+# Local runtime brain package output
+brain_package/

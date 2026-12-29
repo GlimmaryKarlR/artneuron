@@ -882,109 +882,49 @@ def animate_dual_tori(
     save_gif: str | None = "dual_tori_motion.gif",
     show_window: bool = True,
     align_on_match: bool = True,
+    width: int = 640,
+    height: int = 300,
+    fps: int = 12,
 ) -> None:
-    import matplotlib.animation as animation
-    import matplotlib.pyplot as plt
-    from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
+    """Render ghosted interlocking tori + label-match move/rotate/evert alignment GIF.
+
+    Uses the lightweight NumPy + Pillow painter's-algorithm renderer in viz_tori.py
+    so 48-90 frame animations render in seconds.
+    """
+    import viz_tori
 
     sim = (
         align_secondary_torus_to_label(brain, prompt, a_act, a_lang_init, frames=frames)
         if align_on_match
         else compute_coupled_states(brain, prompt, a_act, a_lang_init, frames=frames)
     )
-    blended_act = sim["blended_act"]
-    coupled_seq = sim["coupled_seq"]
-    lang_moved_seq = sim.get("lang_moved_seq")
-    combined = sim.get("combined_manifold")
-    breath_seq = sim["breath_seq"]
-    rot_seq = sim["rot_seq"]
-    move_seq = sim.get("move_seq")
-    align_seq = sim.get("align_seq")
-    u_seq = sim["u_seq"]
-    spk_seq = sim["spk_seq"]
-    neighbor_labels = sim["neighbor_labels"]
+    _, neighbors = brain.query_neighbors(prompt, a_act, a_lang_init, top_k=1)
+    top_label = neighbors[0][1].label if neighbors else ""
+    response = ""
+    if brain.encoder is not None and hasattr(brain.encoder, "generate"):
+        from artneuron_robot import _normalize_response
 
-    fig = plt.figure(figsize=(6.75, 3.0), dpi=100)
-    gs = fig.add_gridspec(1, 2, width_ratios=[1.45, 1.0])
-    ax3d = fig.add_subplot(gs[0, 0], projection="3d")
-    ax_sig = fig.add_subplot(gs[0, 1])
+        try:
+            p_gen = f"Robot task: {prompt}. Matched action: {neighbors[0][1].phrase}. Robot response:" if neighbors else f"Robot task: {prompt}. Robot response:"
+            raw = brain.encoder.generate(p_gen, max_new_tokens=14, temperature=0.75, top_k=40, seed=7)
+            response = _normalize_response(raw, p_gen)
+        except Exception:
+            pass
+    if not response and neighbors:
+        response = neighbors[0][1].phrase
 
-    AX, AY, AZ = action_torus_mesh(R=R_MAJOR, r=R_MINOR_BOUND, n_phi=18, n_theta=8)
-    shared_ring = interior_shared_ring()
-
-    def draw_frame(f: int):
-        ax3d.cla()
-        # Ghosted solid + wireframe so the torus volume reads but structure stays visible.
-        ax3d.plot_surface(AX, AY, AZ, color="steelblue", alpha=0.10, linewidth=0, antialiased=True, shade=True)
-        ax3d.plot_wireframe(AX, AY, AZ, color="steelblue", alpha=0.30, lw=0.45, rstride=2, cstride=2)
-        ax3d.plot(
-            shared_ring[:, 0], shared_ring[:, 1], shared_ring[:, 2],
-            color="crimson", ls="--", lw=1.6, alpha=0.85, label="Shared link neck"
-        )
-
-        kappa = float(breath_seq[f])
-        ang = float(rot_seq[f])
-        move = move_seq[f] if move_seq is not None else np.zeros(3)
-        LX, LY, LZ = linked_language_torus_mesh(
-            breath_kappa=kappa, phase_rot=ang, n_phi=15, n_theta=7
-        )
-        # Move secondary torus (translation) while preserving non-overlap clamp from sim.
-        LX, LY, LZ = LX + move[0], LY + move[1], LZ + move[2]
-        ax3d.plot_surface(LX, LY, LZ, color="darkorange", alpha=0.14, linewidth=0, antialiased=True, shade=True)
-        ax3d.plot_wireframe(LX, LY, LZ, color="darkorange", alpha=0.55, lw=0.55, rstride=2, cstride=2)
-
-        t_idx = f % blended_act.shape[0]
-        act_spine = blended_act[t_idx]
-        if lang_moved_seq is not None:
-            lang_spine = lang_moved_seq[f]
-        else:
-            lang_rel = sim["blended_lang"][t_idx] - np.array([R_MAJOR, 0.0, 0.0])
-            lang_spine = rotate_points_x(lang_rel, ang) + np.array([R_MAJOR, 0.0, 0.0])
-        coup_spine = coupled_seq[f]
-
-        ax3d.plot(act_spine[:, 0], act_spine[:, 1], act_spine[:, 2], color="deepskyblue", lw=2.2, label="Action manifold")
-        ax3d.plot(lang_spine[:, 0], lang_spine[:, 1], lang_spine[:, 2], color="gold", lw=2.0, label="Language manifold (moved/rotated/everted)")
-        ax3d.plot(coup_spine[:, 0], coup_spine[:, 1], coup_spine[:, 2], color="crimson", lw=2.5, label="Coupled transfer")
-        if combined is not None:
-            comb_spine = combined[f]
-            ax3d.plot(comb_spine[:, 0], comb_spine[:, 1], comb_spine[:, 2], color="limegreen", lw=1.6, alpha=0.8, label="Combined generative")
-
-        ax3d.set_xlim(-6.5, 7.5); ax3d.set_ylim(-6.5, 6.5); ax3d.set_zlim(-4.5, 4.5)
-        ax3d.set_box_aspect([1.15, 1.15, 0.8])
-        ax3d.set_xlabel("X"); ax3d.set_ylabel("Y"); ax3d.set_zlabel("Z")
-        move_mag = float(np.linalg.norm(move))
-        align = float(align_seq[f]) if align_seq is not None else 0.0
-        ax3d.set_title(f"Label match align | move={move_mag:.2f} rot={math.degrees(ang):.0f}° ev={kappa:.2f} align={align:.2f}")
-        ax3d.legend(loc="upper left", fontsize=7)
-        ax3d.view_init(elev=24, azim=35 + 0.8 * f)
-
-        ax_sig.cla()
-        xs = np.arange(f + 1)
-        ax_sig.plot(xs, breath_seq[: f + 1], color="darkorange", lw=1.8, label="Eversion/breath kappa(t)")
-        if align_seq is not None:
-            ax_sig.plot(xs, align_seq[: f + 1], color="limegreen", lw=1.4, label="Alignment")
-        ax_sig.plot(xs, u_seq[: f + 1], color="black", lw=1.8, label="Soma u(t)")
-        ax_sig.axhline(0.55, color="crimson", ls="--", lw=1.1, label="Threshold")
-        spk_idx = np.where(spk_seq[: f + 1] == 1)[0]
-        if len(spk_idx):
-            ax_sig.scatter(spk_idx, u_seq[spk_idx], color="tab:green", s=28, zorder=5, label="Spikes")
-        ax_sig.set_xlim(0, frames); ax_sig.set_ylim(-1.6, 1.8)
-        ax_sig.set_xlabel("Frame"); ax_sig.set_ylabel("Amplitude")
-        ax_sig.set_title(f"Neighbors: {', '.join(neighbor_labels[:2])}")
-        ax_sig.grid(True, alpha=0.3)
-        ax_sig.legend(loc="lower left", fontsize=7)
-
-    ani = animation.FuncAnimation(fig, draw_frame, frames=frames, interval=80, blit=False)
-    fig.canvas.draw()  # force one clean pass before saving/showing
+    images = [
+        viz_tori.render_alignment_frame(sim, f, width=width, height=height, top_label=top_label, response=response)
+        for f in range(frames)
+    ]
     if save_gif:
-        def _progress(i, n):
-            if i % 10 == 0 or i == n - 1:
-                print(f"[gif] frame {i + 1}/{n}", flush=True)
-        ani.save(save_gif, writer="pillow", fps=12, dpi=80, progress_callback=_progress)
+        viz_tori.save_gif(images, save_gif, fps=fps)
         print(f"Saved animation to {save_gif}", flush=True)
-    if show_window and plt.get_backend().lower() != "agg":
-        plt.show()
-    plt.close(fig)
+    if show_window:
+        import matplotlib
+
+        if matplotlib.get_backend().lower() != "agg":
+            viz_tori.show_frames(images, fps=fps)
 
 
 def visualize_skill_manifolds(
@@ -994,51 +934,16 @@ def visualize_skill_manifolds(
     max_skills: int = 24,
 ) -> None:
     """Render stored action/language manifolds placed on the two interlocking tori."""
-    import matplotlib.pyplot as plt
-    from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
+    import viz_tori
 
-    records = brain.records[:max_skills]
-    if not records:
+    if not brain.records:
         raise ValueError("brain has no skill records")
-
-    fig = plt.figure(figsize=(10.5, 5.0), dpi=120)
-    ax = fig.add_subplot(111, projection="3d")
-
-    AX, AY, AZ = action_torus_mesh(R=R_MAJOR, r=R_MINOR_BOUND, n_phi=36, n_theta=14)
-    ax.plot_surface(AX, AY, AZ, color="steelblue", alpha=0.07, linewidth=0, antialiased=True, shade=True)
-    ax.plot_wireframe(AX, AY, AZ, color="steelblue", alpha=0.18, lw=0.35, rstride=2, cstride=2)
-
-    LX, LY, LZ = linked_language_torus_mesh(n_phi=30, n_theta=12)
-    ax.plot_surface(LX, LY, LZ, color="darkorange", alpha=0.10, linewidth=0, antialiased=True, shade=True)
-    ax.plot_wireframe(LX, LY, LZ, color="darkorange", alpha=0.28, lw=0.35, rstride=2, cstride=2)
-
-    shared = interior_shared_ring()
-    ax.plot(shared[:, 0], shared[:, 1], shared[:, 2], color="crimson", ls="--", lw=1.4, alpha=0.8)
-
-    cmap = plt.get_cmap("tab20")
-    for i, rec in enumerate(records):
-        color = cmap(i % 20)
-        # Mean spine over time gives a stable manifold placement.
-        act = rec.action_surface.mean(axis=0)
-        lang = rec.lang_surface.mean(axis=0)
-        ax.plot(act[:, 0], act[:, 1], act[:, 2], color=color, lw=1.4, alpha=0.85)
-        ax.scatter(act[:: max(1, len(act)//6), 0], act[:: max(1, len(act)//6), 1], act[:: max(1, len(act)//6), 2],
-                   color=color, s=8, alpha=0.7)
-        ax.plot(lang[:, 0], lang[:, 1], lang[:, 2], color=color, lw=1.0, alpha=0.55, ls=":")
-        ax.scatter(lang[[0], 0], lang[[0], 1], lang[[0], 2], color=color, s=14, marker="^", alpha=0.8)
-
-    ax.set_xlim(-6.5, 7.5); ax.set_ylim(-6.5, 6.5); ax.set_zlim(-4.5, 4.5)
-    ax.set_box_aspect([1.15, 1.15, 0.8])
-    ax.set_xlabel("X"); ax.set_ylabel("Y"); ax.set_zlabel("Z")
-    ax.set_title(f"Skill manifolds on interlocking tori (n={len(records)})\nsolid=action, dotted/triangle=language")
-    ax.view_init(elev=24, azim=38)
-    fig.tight_layout()
+    img = viz_tori.render_static_manifolds(brain, max_skills=max_skills)
     if save_path:
-        plt.savefig(save_path, dpi=140)
+        img.save(save_path)
         print(f"Saved {save_path}", flush=True)
-    if show_window and plt.get_backend().lower() != "agg":
-        plt.show()
-    plt.close(fig)
+    if show_window:
+        img.show()
 
 
 if __name__ == "__main__":

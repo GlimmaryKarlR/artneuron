@@ -18,7 +18,8 @@ Hopf link and a label bridge. Built and validated on Python 3.11 / PyTorch 2.2.2
 
 | File | Role |
 | --- | --- |
-| `tmem_dual.py` | `DualTorusBrain`, linked torus geometry, GPT-2 token manifolds, vectorized address locking, coupled soma, animation |
+| `tmem_dual.py` | `DualTorusBrain`, linked torus geometry, GPT-2 token manifolds, vectorized address locking, coupled soma, label-match alignment |
+| `viz_tori.py` | Fast NumPy + Pillow ghosted-solid/wireframe renderer for animation and placed-manifold figures |
 | `llm_manifolds.py` | `distilgpt2` BPE `wte` token vectors (768-d) and `all-MiniLM-L6-v2` phrase embeddings (384-d) via direct `safetensors` loads, cached to disk |
 | `fridge_grounding.py` | Real 24-episode RGB/velocity action surfaces, kinematic proxy labels, leave-one-out single vs. dual evaluation |
 | `validate_geometry.py` | Hopf-link clearance, exact core distance, Gauss linking number, retraction invariants, paper/code consistency, address-sweep benchmark |
@@ -45,6 +46,11 @@ python3 validate_geometry.py
 python3 validate_llm_manifolds.py
 python3 paper3_figures.py
 python3 fridge_grounding.py
+
+# Visualize label-match alignment (ghosted tori + wireframe + move/rotate/evert)
+python3 -c "import tmem_dual as td; b=td.build_demo_brain(embedding_backend='hash'); td.animate_dual_tori(b, frames=48, save_gif='dual_tori_motion.gif', show_window=True)"
+# Visualize stored skill manifolds placed on the two tori
+python3 artneuron_robot.py viz-brain --backend hash --out brain_manifolds.png --show
 ```
 
 Cached episode windows (`fridge_episodes_cache.npz`), embeddings
