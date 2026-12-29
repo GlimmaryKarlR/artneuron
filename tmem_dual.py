@@ -574,7 +574,9 @@ def animate_dual_tori(
 
     def draw_frame(f: int):
         ax3d.cla()
-        ax3d.plot_wireframe(AX, AY, AZ, color="steelblue", alpha=0.18, lw=0.5, rstride=2, cstride=2)
+        # Ghosted solid + wireframe so the torus volume reads but structure stays visible.
+        ax3d.plot_surface(AX, AY, AZ, color="steelblue", alpha=0.10, linewidth=0, antialiased=True, shade=True)
+        ax3d.plot_wireframe(AX, AY, AZ, color="steelblue", alpha=0.30, lw=0.45, rstride=2, cstride=2)
         ax3d.plot(
             shared_ring[:, 0], shared_ring[:, 1], shared_ring[:, 2],
             color="crimson", ls="--", lw=1.6, alpha=0.85, label="Shared link neck"
@@ -585,7 +587,8 @@ def animate_dual_tori(
         LX, LY, LZ = linked_language_torus_mesh(
             breath_kappa=kappa, phase_rot=ang, n_phi=24, n_theta=10
         )
-        ax3d.plot_wireframe(LX, LY, LZ, color="darkorange", alpha=0.45, lw=0.6, rstride=2, cstride=2)
+        ax3d.plot_surface(LX, LY, LZ, color="darkorange", alpha=0.14, linewidth=0, antialiased=True, shade=True)
+        ax3d.plot_wireframe(LX, LY, LZ, color="darkorange", alpha=0.55, lw=0.55, rstride=2, cstride=2)
 
         t_idx = f % blended_act.shape[0]
         act_spine = blended_act[t_idx]
