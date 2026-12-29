@@ -1,0 +1,8 @@
+.git
+__pycache__/
+*.pyc
+.DS_Store
+1.0.0/
+*.gif
+brain_package/
+/tmp/

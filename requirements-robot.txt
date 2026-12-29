@@ -1,0 +1,7 @@
+# Minimal robotic runtime (headless). Install PyTorch for your platform first if needed.
+numpy>=1.24
+torch>=2.2
+safetensors>=0.4
+huggingface_hub>=0.20
+transformers>=4.38
+opencv-python>=4.8

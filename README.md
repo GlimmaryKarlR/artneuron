@@ -56,5 +56,40 @@ and cached under `~/.cache/huggingface/hub`. Because `transformers 5.12` require
 PyTorch ≥ 2.4, `llm_manifolds.py` loads `safetensors` weights directly with faithful PyTorch
 forward passes; no environment upgrade is needed.
 
+## Robotic install / live video feed
+
+The `artneuron_robot.py` runtime reads a camera/video stream, pools RGB frames into a
+rolling action-torus surface, locks the language torus with the real LLM embeddings, and
+emits JSONL decisions (top label/phrase, locked address, neighbors, soma/spike state).
+
+```bash
+# install (on the robot)
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-robot.txt
+
+# smoke test (no camera, synthetic frames)
+python3 artneuron_robot.py demo --backend hash --steps 20
+
+# export a portable skill brain (boot without rebuilding)
+python3 artneuron_robot.py export-brain --out ./brain_package --backend gpt2
+
+# run on a live camera / video / RTSP stream
+python3 artneuron_robot.py run --source 0 --prompt "observe the scene and describe the action"
+python3 artneuron_robot.py run --source /path/to/video.mp4 --backend gpt2
+python3 artneuron_robot.py run --source rtsp://camera.local/stream --brain ./brain_package
+```
+
+Each JSONL line contains the fields a robot controller can consume:
+`timestamp, frame_index, prompt, a_act, locked_a_lang, top_score, neighbors, top_label,
+top_phrase, soma_u, spike, firing_rate`.
+
+Deployment artifacts:
+- `pyproject.toml` — installable package (`pip install -e .`, console script `artneuron-robot`).
+- `Dockerfile` — containerized runtime (`docker run --rm --device=/dev/video0 artneuron-robot`).
+- `artneuron-robot.service` — example `systemd` unit for boot-time operation.
+
+Use `--backend hash` for fully offline/no-model-download operation; use `--backend gpt2`
+(default) to load the real distilgpt2/MiniLM manifolds.
+
 ## Licensing and Reciprocity Note
 Consistent with the prior architecture notes, this work is intended for reciprocal open-source use by individuals, researchers, and organizations that support public commons infrastructure or contribute upstream; commercial extraction outside those terms would require a separate bilateral agreement.

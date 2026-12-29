@@ -8,10 +8,7 @@ from typing import TYPE_CHECKING, Callable
 if TYPE_CHECKING:
     from llm_manifolds import OpenSourceLanguageEncoder
 
-import matplotlib.animation as animation
-import matplotlib.pyplot as plt
 import numpy as np
-from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
 
 # ---------------------------------------------------------------------------
 # 1. Constants & Riemann Harmonic Basis
@@ -553,6 +550,10 @@ def animate_dual_tori(
     save_gif: str | None = "dual_tori_motion.gif",
     show_window: bool = True,
 ) -> None:
+    import matplotlib.animation as animation
+    import matplotlib.pyplot as plt
+    from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
+
     sim = compute_coupled_states(brain, prompt, a_act, a_lang_init, frames=frames)
     blended_act = sim["blended_act"]
     blended_lang = sim["blended_lang"]

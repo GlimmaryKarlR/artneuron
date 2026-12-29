@@ -1,0 +1,21 @@
+[Unit]
+Description=ArtNueron dual-torus robotic perception runtime
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/artneuron
+# Use a venv on the robot: /opt/artneuron/.venv/bin/python
+ExecStart=/opt/artneuron/.venv/bin/python artneuron_robot.py run --source 0 --backend gpt2 --prompt "observe the scene and describe the action"
+Restart=on-failure
+RestartSec=2
+# Send JSONL decisions to journald; consume with: journalctl -u artneuron-robot -f -o cat
+StandardOutput=journal
+StandardError=journal
+Environment=PYTHONUNBUFFERED=1
+# Optional: persist HF model downloads
+Environment=HF_HOME=/var/lib/artneuron/hf
+
+[Install]
+WantedBy=multi-user.target
