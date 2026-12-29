@@ -634,6 +634,60 @@ def animate_dual_tori(
     plt.close(fig)
 
 
+def visualize_skill_manifolds(
+    brain: DualTorusBrain,
+    save_path: str | None = "brain_manifolds.png",
+    show_window: bool = False,
+    max_skills: int = 24,
+) -> None:
+    """Render stored action/language manifolds placed on the two interlocking tori."""
+    import matplotlib.pyplot as plt
+    from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
+
+    records = brain.records[:max_skills]
+    if not records:
+        raise ValueError("brain has no skill records")
+
+    fig = plt.figure(figsize=(10.5, 5.0), dpi=120)
+    ax = fig.add_subplot(111, projection="3d")
+
+    AX, AY, AZ = action_torus_mesh(R=R_MAJOR, r=R_MINOR_BOUND, n_phi=36, n_theta=14)
+    ax.plot_surface(AX, AY, AZ, color="steelblue", alpha=0.07, linewidth=0, antialiased=True, shade=True)
+    ax.plot_wireframe(AX, AY, AZ, color="steelblue", alpha=0.18, lw=0.35, rstride=2, cstride=2)
+
+    LX, LY, LZ = linked_language_torus_mesh(n_phi=30, n_theta=12)
+    ax.plot_surface(LX, LY, LZ, color="darkorange", alpha=0.10, linewidth=0, antialiased=True, shade=True)
+    ax.plot_wireframe(LX, LY, LZ, color="darkorange", alpha=0.28, lw=0.35, rstride=2, cstride=2)
+
+    shared = interior_shared_ring()
+    ax.plot(shared[:, 0], shared[:, 1], shared[:, 2], color="crimson", ls="--", lw=1.4, alpha=0.8)
+
+    cmap = plt.get_cmap("tab20")
+    for i, rec in enumerate(records):
+        color = cmap(i % 20)
+        # Mean spine over time gives a stable manifold placement.
+        act = rec.action_surface.mean(axis=0)
+        lang = rec.lang_surface.mean(axis=0)
+        ax.plot(act[:, 0], act[:, 1], act[:, 2], color=color, lw=1.4, alpha=0.85)
+        ax.scatter(act[:: max(1, len(act)//6), 0], act[:: max(1, len(act)//6), 1], act[:: max(1, len(act)//6), 2],
+                   color=color, s=8, alpha=0.7)
+        ax.plot(lang[:, 0], lang[:, 1], lang[:, 2], color=color, lw=1.0, alpha=0.55, ls=":")
+        ax.scatter(lang[[0], 0], lang[[0], 1], lang[[0], 2], color=color, s=14, marker="^", alpha=0.8)
+
+    ax.set_xlim(-6.5, 7.5); ax.set_ylim(-6.5, 6.5); ax.set_zlim(-4.5, 4.5)
+    ax.set_box_aspect([1.15, 1.15, 0.8])
+    ax.set_xlabel("X"); ax.set_ylabel("Y"); ax.set_zlabel("Z")
+    ax.set_title(f"Skill manifolds on interlocking tori (n={len(records)})\nsolid=action, dotted/triangle=language")
+    ax.view_init(elev=24, azim=38)
+    fig.tight_layout()
+    if save_path:
+        plt.savefig(save_path, dpi=140)
+        print(f"Saved {save_path}", flush=True)
+    if show_window and plt.get_backend().lower() != "agg":
+        plt.show()
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     brain = build_demo_brain()
     animate_dual_tori(brain, save_gif="dual_tori_motion.gif")

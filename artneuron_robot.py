@@ -421,6 +421,13 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("--backend", choices=["gpt2", "hash"], default="gpt2")
     export.add_argument("--include-grounded", action="store_true", default=True)
 
+    viz = sub.add_parser("viz-brain", help="Render stored skill manifolds placed on the two tori")
+    viz.add_argument("--backend", choices=["gpt2", "hash"], default="hash")
+    viz.add_argument("--brain", default=None, help="Path to exported brain package directory")
+    viz.add_argument("--out", default="brain_manifolds.png")
+    viz.add_argument("--max-skills", type=int, default=24)
+    viz.add_argument("--show", action="store_true")
+
     return p
 
 
@@ -440,6 +447,19 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"[artneuron] grounded skills not included: {e}", file=sys.stderr)
         out = save_brain_package(brain, args.out)
         print(f"Exported {len(brain.records)} skills to {out}")
+        return 0
+
+    if args.cmd == "viz-brain":
+        brain = load_brain_package(args.brain, embedding_backend=args.backend) if args.brain else td.build_demo_brain(embedding_backend=args.backend)
+        if not args.brain:
+            try:
+                from fridge_grounding import build_grounded_brain
+                grounded, _, _, _ = build_grounded_brain(embedding_backend=args.backend)
+                seen = {r.label for r in brain.records}
+                brain.records.extend([r for r in grounded.records if r.label not in seen])
+            except Exception as e:
+                print(f"[artneuron] grounded skills not included: {e}", file=sys.stderr)
+        td.visualize_skill_manifolds(brain, save_path=args.out, show_window=args.show, max_skills=args.max_skills)
         return 0
 
     config = RuntimeConfig(
