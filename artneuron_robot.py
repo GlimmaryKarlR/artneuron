@@ -476,6 +476,7 @@ def learn_task_responses(
     temperature: float = 0.8,
     a_act: float | None = None,
     a_lang: float | None = None,
+    generator: Any = None,
 ) -> list[dict[str, object]]:
     """Generate candidate responses with the local LLM, rank them, and write top ones to T_lang.
 
@@ -483,8 +484,8 @@ def learn_task_responses(
     candidates, but the brain keeps only responses that align with the task/label and
     stores them as language-torus manifolds anchored to an action address.
     """
-    if brain.encoder is None:
-        raise RuntimeError("learn_task_responses requires embedding_backend='gpt2' (local LLM encoder)")
+    if generator is None and brain.encoder is None:
+        raise RuntimeError("learn_task_responses requires embedding_backend='gpt2' or a ClaspOS generator")
 
     # Anchor near an existing same-label record when available.
     same = [r for r in brain.records if r.label.split("__")[0] == label or r.label == label]
@@ -492,10 +493,22 @@ def learn_task_responses(
     base_a_lang = float(a_lang if a_lang is not None else (same[0].a_lang if same else base_a_act + 2.2))
 
     prompt = f"Robot task: {task}. Robot response:"
+    # Collect candidates from every configured ClaspOS provider, or from the
+    # local GPT-2 encoder. Provenance is preserved so generated output is never
+    # recorded as fresh ground truth for the same teaching cycle.
+    merged: list[dict[str, Any]] = []
+    if generator is not None:
+        merged = generator.generate_candidates(prompt, n_candidates, temperature)
+    else:
+        for i in range(max(1, n_candidates)):
+            raw = brain.encoder.generate(prompt, max_new_tokens=max_new_tokens, temperature=temperature, top_k=40, seed=100 + i)
+            cleaned = _normalize_response(raw, prompt)
+            if len(cleaned) >= 8:
+                merged.append({"text": cleaned, "provider": "distilgpt2", "provenance": "local:distilgpt2"})
+
     candidates: list[str] = []
-    for i in range(max(1, n_candidates)):
-        raw = brain.encoder.generate(prompt, max_new_tokens=max_new_tokens, temperature=temperature, top_k=40, seed=100 + i)
-        cleaned = _normalize_response(raw, prompt)
+    for item in merged:
+        cleaned = _normalize_response(str(item.get("text") or ""), prompt)
         if len(cleaned) < 8:
             continue
         if cleaned.lower() in {c.lower() for c in candidates}:
@@ -507,6 +520,10 @@ def learn_task_responses(
 
     task_emb = brain.embed_text(task)
     label_emb = brain.embed_text(label.replace("_", " "))
+    provenance_by_text = {
+        _normalize_response(str(item.get("text") or ""), prompt): item
+        for item in merged
+    }
     ranked = []
     for cand in candidates:
         emb = brain.embed_text(cand)
@@ -515,7 +532,15 @@ def learn_task_responses(
         # Penalize near-duplicates of existing records.
         dup = max((float(np.dot(emb, r.embedding) / ((np.linalg.norm(emb) * np.linalg.norm(r.embedding)) + 1e-12)) for r in brain.records), default=0.0)
         score = 0.65 * sem_task + 0.25 * sem_label - 0.20 * max(0.0, dup - 0.92)
-        ranked.append({"response": cand, "score": round(score, 6), "semantic_task": round(sem_task, 6), "duplicate": round(dup, 6)})
+        src = provenance_by_text.get(cand, {})
+        ranked.append({
+            "response": cand,
+            "score": round(score, 6),
+            "semantic_task": round(sem_task, 6),
+            "duplicate": round(dup, 6),
+            "provider": str(src.get("provider") or "unknown"),
+            "provenance": str(src.get("provenance") or "local:unknown"),
+        })
     ranked.sort(key=lambda x: float(x["score"]), reverse=True)
 
     kept = []
@@ -573,7 +598,8 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--segments", type=int, default=RuntimeConfig.segments)
         sp.add_argument("--stride", type=int, default=RuntimeConfig.stride)
         sp.add_argument("--fps-limit", type=float, default=RuntimeConfig.fps_limit)
-        sp.add_argument("--backend", choices=["gpt2", "hash"], default=RuntimeConfig.embedding_backend)
+        sp.add_argument("--backend", choices=["gpt2", "hash", "clasp"], default=RuntimeConfig.embedding_backend)
+        sp.add_argument("--clasp-url", default="http://127.0.0.1:3000", help="ClaspOS active gateway URL for --backend clasp")
         sp.add_argument("--brain", default=None, help="Path to exported brain package directory")
         sp.add_argument("--max-frames", type=int, default=0)
         sp.add_argument("--self-learn", action="store_true", help="Record aligned combined responses online")
@@ -591,11 +617,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     export = sub.add_parser("export-brain", help="Export a brain package for offline robot boot")
     export.add_argument("--out", required=True)
-    export.add_argument("--backend", choices=["gpt2", "hash"], default="gpt2")
+    export.add_argument("--backend", choices=["gpt2", "hash", "clasp"], default="gpt2")
     export.add_argument("--include-grounded", action="store_true", default=True)
 
     viz = sub.add_parser("viz-brain", help="Render stored skill manifolds placed on the two tori")
-    viz.add_argument("--backend", choices=["gpt2", "hash"], default="hash")
+    viz.add_argument("--backend", choices=["gpt2", "hash", "clasp"], default="hash")
     viz.add_argument("--brain", default=None, help="Path to exported brain package directory")
     viz.add_argument("--out", default="brain_manifolds.png")
     viz.add_argument("--max-skills", type=int, default=24)
@@ -606,7 +632,8 @@ def build_parser() -> argparse.ArgumentParser:
     learn.add_argument("--task", required=True, help="Task description / prompt to respond to")
     learn.add_argument("--n", type=int, default=6, help="Number of candidate responses to generate")
     learn.add_argument("--keep", type=int, default=3, help="Top responses to record")
-    learn.add_argument("--backend", choices=["gpt2"], default="gpt2")
+    learn.add_argument("--backend", choices=["gpt2", "clasp"], default="gpt2")
+    learn.add_argument("--clasp-url", default="http://127.0.0.1:3000", help="ClaspOS active gateway URL for --backend clasp")
     learn.add_argument("--brain", default=None, help="Existing brain package to extend")
     learn.add_argument("--out", required=True, help="Output brain package directory")
     learn.add_argument("--max-new-tokens", type=int, default=24)
@@ -618,7 +645,7 @@ def build_parser() -> argparse.ArgumentParser:
     align.add_argument("--prompt", required=True, help="Task/prompt used to find matching label/manifolds")
     align.add_argument("--a-act", type=float, required=True, help="Action address on main toroid")
     align.add_argument("--a-lang", type=float, default=14.13, help="Initial language address")
-    align.add_argument("--backend", choices=["gpt2", "hash"], default="hash")
+    align.add_argument("--backend", choices=["gpt2", "hash", "clasp"], default="hash")
     align.add_argument("--brain", default=None, help="Existing brain package to extend")
     align.add_argument("--out", required=True, help="Output brain package directory")
     align.add_argument("--frames", type=int, default=48)
@@ -636,7 +663,7 @@ def build_parser() -> argparse.ArgumentParser:
     faces.add_argument("--out", default="face_tori_alignment.gif")
     faces.add_argument("--stride", type=int, default=2, help="Face subsampling stride (higher = faster)")
     faces.add_argument("--fps", type=int, default=6)
-    faces.add_argument("--backend", choices=["gpt2", "hash"], default="hash")
+    faces.add_argument("--backend", choices=["gpt2", "hash", "clasp"], default="hash")
     faces.add_argument("--prompt", default="pull the fridge door open")
     faces.add_argument("--show", action="store_true")
 
@@ -675,7 +702,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "learn":
-        brain = load_brain_package(args.brain, embedding_backend=args.backend) if args.brain else td.build_demo_brain(embedding_backend=args.backend)
+        generator = None
+        embed_backend = args.backend
+        if args.backend == "clasp":
+            from clasp_generator import ClaspGenerator
+            generator = ClaspGenerator(args.clasp_url)
+            # Hash embeddings keep manifold construction fast and fully local;
+            # responses come from ClaspOS's configured models.
+            embed_backend = "hash"
+        brain = load_brain_package(args.brain, embedding_backend=embed_backend) if args.brain else td.build_demo_brain(embedding_backend=embed_backend)
         kept = learn_task_responses(
             brain,
             label=args.label,
@@ -686,6 +721,7 @@ def main(argv: list[str] | None = None) -> int:
             temperature=args.temperature,
             a_act=args.a_act,
             a_lang=args.a_lang,
+            generator=generator,
         )
         out = save_brain_package(brain, args.out)
         print(json.dumps({"saved_to": str(out), "kept": kept, "total_skills": len(brain.records)}, indent=2))

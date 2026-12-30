@@ -299,9 +299,20 @@ class DualTorusBrain:
         semantically central tokens sit near the anchor while tangential tokens
         fan out along the linked ring. Tube radius stays inside r_L(tau) for all tau.
         """
-        if self.encoder is None:
-            raise RuntimeError("token_manifold requires embedding_backend='gpt2'")
-        weights = self.encoder.token_semantic_weights(phrase)
+        if self.encoder is not None:
+            weights = self.encoder.token_semantic_weights(phrase)
+        else:
+            # Deterministic hash-token fallback for the ClaspOS gateway backend:
+            # no model download needed, still stays inside the linked tube.
+            import hashlib, re
+            words = re.findall(r"[a-z0-9]+", phrase.lower()) or ["clasp"]
+            weights = np.array([
+                0.15 + 0.85 * (int.from_bytes(
+                    hashlib.sha256(f"clasp:tok:{words[i % len(words)]}:{i}".encode()).digest()[:4],
+                    "big",
+                ) / 0xFFFFFFFF)
+                for i in range(t_len)
+            ], dtype=np.float64)
         if len(weights) == 0:
             weights = np.array([1.0], dtype=np.float64)
 
