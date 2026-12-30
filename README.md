@@ -19,6 +19,7 @@ Hopf link and a label bridge. Built and validated on Python 3.11 / PyTorch 2.2.2
 | File | Role |
 | --- | --- |
 | `tmem_dual.py` | `DualTorusBrain`, linked torus geometry, GPT-2 token manifolds, vectorized address locking, coupled soma, label-match alignment |
+| `artneuron_robot.py` | Runtime CLI: `run`, `demo`, `export-brain`, `viz-brain`, `viz-faces`, `learn`, `align`; brain package save/load |
 | `viz_tori.py` | Fast NumPy + Pillow ghosted-solid/wireframe renderer, plus 3D CSV face-tori renderer |
 | `torus_faces.py` | Face-level CSV tori loader, time-delta combined labels, face alignment across timesteps, non-overlap manifold merge |
 | `llm_manifolds.py` | `distilgpt2` BPE `wte` token vectors (768-d) and `all-MiniLM-L6-v2` phrase embeddings (384-d) via direct `safetensors` loads, cached to disk |
@@ -47,16 +48,6 @@ python3 validate_geometry.py
 python3 validate_llm_manifolds.py
 python3 paper3_figures.py
 python3 fridge_grounding.py
-
-# Visualize label-match alignment (ghosted tori + wireframe + move/rotate/evert)
-python3 -c "import tmem_dual as td; b=td.build_demo_brain(embedding_backend='hash'); td.animate_dual_tori(b, frames=48, save_gif='dual_tori_motion.gif', show_window=True)"
-# Visualize stored skill manifolds placed on the two tori
-python3 artneuron_robot.py viz-brain --backend hash --out brain_manifolds.png --show
-
-# 3D face-tori from datacreated/{actiontori,LLMtori}.csv: label-driven spin/eversion + merge
-python3 artneuron_robot.py viz-faces --a-act 25.01 --out face_tori_alignment.gif
-python3 artneuron_robot.py align --prompt "pull the fridge door open" --a-act 25.01 --backend gpt2 --face-tori --out ./brain_package
-# align --face-tori also writes face_tori_alignment.gif (--no-viz to skip, --gif to rename)
 ```
 
 Cached episode windows (`fridge_episodes_cache.npz`), embeddings
@@ -67,6 +58,23 @@ without downloading the ~371 MB raw TFRecord shards. The pretrained `distilgpt2`
 and cached under `~/.cache/huggingface/hub`. Because `transformers 5.12` requires
 PyTorch ≥ 2.4, `llm_manifolds.py` loads `safetensors` weights directly with faithful PyTorch
 forward passes; no environment upgrade is needed.
+
+## Visualization
+
+Three renderers share the fast NumPy + Pillow projector in `viz_tori.py` (no `mplot3d`
+redraws). Each command writes an image or GIF to disk and prints its path.
+
+| Command | What it renders | Output |
+| --- | --- | --- |
+| `python3 -c "import tmem_dual as td; b=td.build_demo_brain(embedding_backend='hash'); td.animate_dual_tori(b, frames=48, save_gif='dual_tori_motion.gif', show_window=True)"` | Ghosted solid tori + wireframe, move/rotate/evert alignment, signal panel | `dual_tori_motion.gif` (~1 MB, ~15 s) |
+| `python3 artneuron_robot.py viz-brain --backend hash --out brain_manifolds.png --show` | Stored skill manifolds placed on the two tori | `brain_manifolds.png` (~7 s) |
+| `python3 artneuron_robot.py viz-faces --a-act 25.01 --out face_tori_alignment.gif` | 3D CSV face tori, matched faces, label-driven spin/eversion, merged manifold | `face_tori_alignment.gif` (~1.1 MB, ~48 s) |
+
+`viz-faces` options: `--t 18` renders a single timestep as a PNG instead of a GIF,
+`--stride 3` subsamples faces (higher = faster), `--fps 6`, `--backend gpt2` adds the
+generated response phrase to the panel, `--show` opens the render. It needs
+`datacreated/actiontori.csv` and `datacreated/LLMtori.csv`; the derived face grid is cached
+in `.face_cache/` for fast reload.
 
 ## Robotic install / live video feed
 
@@ -97,9 +105,19 @@ python3 artneuron_robot.py run --source rtsp://camera.local/stream --brain ./bra
 # online self-learning: on matched label + soma spike, write aligned combined manifold
 python3 artneuron_robot.py run --source 0 --backend gpt2 --self-learn --brain-out ./brain_package
 
-# one-shot label-match alignment + generative response recording
+# one-shot label-match alignment + generative response recording (prints JSON)
 python3 artneuron_robot.py align --prompt "pull the fridge door open" --a-act 25.01 --backend gpt2 --out ./brain_package
+
+# one-shot alignment using the 3D CSV face labels; also renders face_tori_alignment.gif
+python3 artneuron_robot.py align --prompt "pull the fridge door open" --a-act 25.01 --backend gpt2 --face-tori --out ./brain_package
 ```
+
+`align` prints a JSON summary and saves the brain package to `--out`. When `--face-tori`
+is set, it **also writes `face_tori_alignment.gif` automatically** (override with
+`--gif PATH`, skip with `--no-viz`, adjust detail/speed with `--stride` and `--fps`,
+choose the CSV timestep with `--t`). Without `--face-tori`, pass `--viz` to also render
+the analytic-tori GIF. With `gpt2`, expect ~1.5–2 min for the combined align + render;
+`--backend hash` is faster and fully offline.
 
 Each JSONL line contains the fields a robot controller can consume:
 `timestamp, frame_index, prompt, a_act, locked_a_lang, top_score, neighbors, top_label,
