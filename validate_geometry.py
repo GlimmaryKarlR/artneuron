@@ -272,7 +272,7 @@ def check_shared_ring() -> dict[str, float]:
 
 
 def check_paper_consistency(geo: dict[str, float], ring: dict[str, float]) -> dict[str, float]:
-    tex = re.sub(r"\s+", " ", Path("paper3.tex").read_text())
+    tex = re.sub(r"\s+", " ", Path(__file__).resolve().with_name("paper3.tex").read_text())
     for snippet in [
         r"\kappa(\tau) &= \tfrac{1}{2}\big(1 + \sin(2\pi\tau - \tfrac{\pi}{2})\big)"
         r" = \tfrac{1}{2}\big(1 - \cos(2\pi\tau)\big),",

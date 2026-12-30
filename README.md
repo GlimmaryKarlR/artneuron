@@ -4,6 +4,25 @@ An interlocking pair of solid tori linking a neuromorphic sensorimotor world mod
 (`T_act`) with open-source LLM token/semantic manifolds (`T_lang`) through a
 Hopf link and a label bridge. Built and validated on Python 3.11 / PyTorch 2.2.2.
 
+## Quick start (git clone)
+
+```bash
+git clone https://github.com/GlimmaryKarlR/artneuron.git
+cd artneuron
+python3 -m venv .venv && source .venv/bin/activate
+pip install torch==2.2.2            # or the CPU wheel for your platform
+pip install -e ".[dev]"             # installs the artneuron-robot console script + data
+make test                           # validate_geometry.py + offline demo
+artneuron-robot demo --backend hash --steps 20
+```
+
+Everything needed for `hash` mode is in the repo (cached episodes, embeddings, and CSV
+face tori), so no downloads or raw TFRecord shards are required. Use `--backend gpt2`
+to fetch the open-source `distilgpt2` / `all-MiniLM-L6-v2` weights on first run.
+`make help` lists all shortcuts; `pip install .` also ships the cached data with the
+installed console script so it works from any working directory. See `LICENSE` and
+`CITATION.cff` for reuse and citation terms.
+
 ## Papers
 
 | File | Contents |
@@ -146,9 +165,17 @@ manifolds non-overlapping before merging them into a new combined manifold
 that is blended into the self-learned `combined_surface` skill record.
 
 Deployment artifacts:
-- `pyproject.toml` — installable package (`pip install -e .`, console script `artneuron-robot`).
+- `pyproject.toml`, `setup.py`, `MANIFEST.in` — installable package (`pip install -e .` or
+  `pip install .`, console script `artneuron-robot`); `setup.py` copies the cached `.npz`,
+  `.tex`, `.md`, and `datacreated/*.csv` assets next to the installed modules so the
+  console script works from any directory. `transformers` is pinned `<5` for compatibility
+  with PyTorch 2.2.2.
+- `Makefile` — shortcuts (`make install`, `make demo`, `make validate`, `make viz`,
+  `make faces`, `make test`).
 - `Dockerfile` — containerized runtime (`docker run --rm --device=/dev/video0 artneuron-robot`).
 - `artneuron-robot.service` — example `systemd` unit for boot-time operation.
+- `.github/workflows/ci.yml` — clone → CPU install → geometry validation → offline demo.
+- `LICENSE`, `CITATION.cff` — reciprocity terms and citation metadata.
 
 Use `--backend hash` for fully offline/no-model-download operation; use `--backend gpt2`
 (default) to load the real distilgpt2/MiniLM manifolds.

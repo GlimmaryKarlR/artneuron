@@ -8,25 +8,40 @@ version = "0.1.0"
 description = "Interlocking action+language toroidal brain for neuromorphic robotic perception"
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "Reciprocal open-source use; see README.md Licensing and Reciprocity Note"}
+license = {text = "Reciprocal open-source use; see LICENSE and README.md Licensing and Reciprocity Note"}
 authors = [{name = "Karl Roesch"}]
+keywords = ["neuromorphic", "toroidal-manifolds", "robotics", "llm", "hopf-link"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Operating System :: OS Independent",
+]
 dependencies = [
   "numpy>=1.24",
   "torch>=2.2",
   "safetensors>=0.4",
   "huggingface_hub>=0.20",
-  "transformers>=4.38",
+  "transformers>=4.38,<5",
 ]
+
+[project.urls]
+Homepage = "https://github.com/GlimmaryKarlR/artneuron"
+Repository = "https://github.com/GlimmaryKarlR/artneuron"
+Issues = "https://github.com/GlimmaryKarlR/artneuron/issues"
 
 [project.optional-dependencies]
 robot = [
   "opencv-python>=4.8",
+  "Pillow>=9.0",
 ]
 viz = [
+  "Pillow>=9.0",
   "matplotlib>=3.7",
 ]
 dev = [
   "opencv-python>=4.8",
+  "Pillow>=9.0",
   "matplotlib>=3.7",
 ]
 
@@ -37,6 +52,8 @@ artneuron-robot = "artneuron_robot:main"
 py-modules = [
   "artneuron_robot",
   "tmem_dual",
+  "torus_faces",
+  "viz_tori",
   "llm_manifolds",
   "fridge_grounding",
   "tmem1",
@@ -47,6 +64,7 @@ py-modules = [
   "validate_geometry",
   "validate_llm_manifolds",
 ]
+include-package-data = true
 
 [tool.setuptools.package-data]
-"*" = ["*.npz", "*.json", "*.md", "*.tex"]
+"*" = ["*.npz", "*.csv", "*.json", "*.md", "*.tex", "*.png", "datacreated/*.csv"]

@@ -19,9 +19,10 @@ except Exception:  # optional for headless robotic runtime
 # ---------------------------------------------------------------------------
 # 1. Constants & Riemann Harmonic Basis
 # ---------------------------------------------------------------------------
-DEFAULT_DATA_DIR = Path("/Users/karlroesch/Desktop/karl/VSworking/ArtNueron/1.0.0")
-DEFAULT_LINKS_FILE = Path("/Users/karlroesch/Desktop/karl/VSworking/ArtNueron/data_links.txt")
-DEFAULT_CACHE_PATH = Path("/Users/karlroesch/Desktop/karl/VSworking/ArtNueron/fridge_episodes_cache.npz")
+_REPO_ROOT = Path(__file__).resolve().parent
+DEFAULT_DATA_DIR = _REPO_ROOT / "1.0.0"
+DEFAULT_LINKS_FILE = _REPO_ROOT / "data_links.txt"
+DEFAULT_CACHE_PATH = _REPO_ROOT / "fridge_episodes_cache.npz"
 
 RIEMANN_ZEROS = np.array([
     14.134725142, 21.022039639, 25.010857580, 30.424876126, 32.935061588,

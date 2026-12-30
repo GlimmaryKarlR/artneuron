@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use ArtNueron, please cite this repository and the accompanying papers."
+title: "ArtNueron: Interlocking Action + Language Toroidal Brain"
+authors:
+  - family-names: Roesch
+    given-names: Karl
+repository-code: "https://github.com/GlimmaryKarlR/artneuron"
+url: "https://github.com/GlimmaryKarlR/artneuron"
+date-released: "2026-12-30"
+version: "0.1.0"
+license: "See LICENSE and README.md Licensing and Reciprocity Note"
+keywords:
+  - neuromorphic
+  - toroidal manifolds
+  - Hopf link
+  - robotics
+  - LLM
+preferred-citation:
+  type: article
+  title: "Artificial Being: Mathematical Summary and Validation"
+  authors:
+    - family-names: Roesch
+      given-names: Karl
+  year: 2026
+  notes: "See paper3.tex, paper4.tex, and paper5.tex in this repository."

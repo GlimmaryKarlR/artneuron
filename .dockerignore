@@ -5,4 +5,7 @@ __pycache__/
 1.0.0/
 *.gif
 brain_package/
+.face_cache/
+an1.gh
+an2.gh
 /tmp/
