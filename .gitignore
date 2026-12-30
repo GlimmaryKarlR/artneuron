@@ -2,6 +2,9 @@
 __pycache__/
 *.py[cod]
 *.pyo
+*.egg-info/
+build/
+dist/
 
 # Raw Open X-Embodiment TFRecord shards (~371 MB); cached 24-episode .npz is tracked instead.
 1.0.0/
