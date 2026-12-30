@@ -19,7 +19,8 @@ Hopf link and a label bridge. Built and validated on Python 3.11 / PyTorch 2.2.2
 | File | Role |
 | --- | --- |
 | `tmem_dual.py` | `DualTorusBrain`, linked torus geometry, GPT-2 token manifolds, vectorized address locking, coupled soma, label-match alignment |
-| `viz_tori.py` | Fast NumPy + Pillow ghosted-solid/wireframe renderer for animation and placed-manifold figures |
+| `viz_tori.py` | Fast NumPy + Pillow ghosted-solid/wireframe renderer, plus 3D CSV face-tori renderer |
+| `torus_faces.py` | Face-level CSV tori loader, time-delta combined labels, face alignment across timesteps, non-overlap manifold merge |
 | `llm_manifolds.py` | `distilgpt2` BPE `wte` token vectors (768-d) and `all-MiniLM-L6-v2` phrase embeddings (384-d) via direct `safetensors` loads, cached to disk |
 | `fridge_grounding.py` | Real 24-episode RGB/velocity action surfaces, kinematic proxy labels, leave-one-out single vs. dual evaluation |
 | `validate_geometry.py` | Hopf-link clearance, exact core distance, Gauss linking number, retraction invariants, paper/code consistency, address-sweep benchmark |
@@ -51,6 +52,10 @@ python3 fridge_grounding.py
 python3 -c "import tmem_dual as td; b=td.build_demo_brain(embedding_backend='hash'); td.animate_dual_tori(b, frames=48, save_gif='dual_tori_motion.gif', show_window=True)"
 # Visualize stored skill manifolds placed on the two tori
 python3 artneuron_robot.py viz-brain --backend hash --out brain_manifolds.png --show
+
+# 3D face-tori from datacreated/{actiontori,LLMtori}.csv: label-driven spin/eversion + merge
+python3 artneuron_robot.py viz-faces --a-act 25.01 --out face_tori_alignment.gif
+python3 artneuron_robot.py align --prompt "pull the fridge door open" --a-act 25.01 --backend gpt2 --face-tori --out ./brain_package
 ```
 
 Cached episode windows (`fridge_episodes_cache.npz`), embeddings
@@ -99,6 +104,27 @@ Each JSONL line contains the fields a robot controller can consume:
 `timestamp, frame_index, prompt, a_act, locked_a_lang, top_score, neighbors, top_label,
 top_phrase, soma_u, spike, firing_rate, secondary_move, secondary_rot_deg,
 secondary_eversion, alignment, generative_response, self_learned_label`.
+
+### 3D CSV face tori and label-driven alignment
+
+`datacreated/actiontori.csv` and `datacreated/LLMtori.csv` record surface
+*faces* across 32 timesteps (`t=2..33`), each with position, normal, RGB,
+camera distance `d`, and normal polar angle `ath` (angle theta of the
+deconstructed z vector). `torus_faces.py` fits the torus pose per frame
+(action torus: horizontal, $R\approx15.8$, $r\approx7.42$; language torus:
+vertical, orbiting at radius $\approx15$ with horizontal axis), resamples every
+frame onto one common $(\varphi,\theta)$ face grid sized to the largest frame
+(so face counts varying from 3813 to 7921 are accommodated), and computes the
+time-delta signals $\Delta d$ and $\Delta\theta$ on corresponding faces. Their
+combined z-scored series
+$\ell(t,\varphi,\theta)=\tfrac12(z(\Delta d)+z(\Delta\theta))$ is the
+floating-point label anchored on the action torus surface.
+
+On a label match (`--face-tori`), matching $\ell$ aligns action and language
+faces across time: $\Delta\theta$ drives the secondary torus spin, $\Delta d$
+drives its eversion, and a clearance-clamped translation keeps the two
+manifolds non-overlapping before merging them into a new combined manifold
+that is blended into the self-learned `combined_surface` skill record.
 
 Deployment artifacts:
 - `pyproject.toml` — installable package (`pip install -e .`, console script `artneuron-robot`).

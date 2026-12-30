@@ -393,6 +393,183 @@ def render_static_manifolds(
     return img
 
 
+def render_face_frame(
+    bridge,
+    f: int,
+    alignment=None,
+    width: int = 720,
+    height: int = 340,
+    response: str = "",
+    stride: int = 2,
+) -> Image.Image:
+    """Render one 3D frame from the CSV face clouds with label-driven alignment.
+
+    Uses the camera recovered from ``d`` in the CSVs (21.285, -1.097, -13.605),
+    the recorded RGB shading and surface normals, and highlights the faces whose
+    combined time-delta labels match plus the non-overlapping merged manifold.
+    """
+    import torus_faces as tf
+
+    action, language = bridge.action, bridge.language
+    ia, il = bridge.frame_for_t(int(action.times[f]))
+    img = Image.new("RGB", (width, height), (247, 249, 252))
+    draw = ImageDraw.Draw(img, "RGBA")
+    cam = tf.CAMERA_POS
+    target = np.array([0.0, 0.0, 5.5])
+    forward = target - cam
+    forward /= np.linalg.norm(forward)
+    right = np.cross(forward, np.array([0.0, 0.0, 1.0]))
+    right /= np.linalg.norm(right)
+    up = np.cross(right, forward)
+    panel_cx, panel_cy = width * 0.31, height * 0.52
+    focal = min(width * 0.31, height * 0.42)
+
+    def project(pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        rel = np.asarray(pts, dtype=np.float64) - cam
+        depth = rel @ forward
+        persp = focal / np.maximum(depth, 1.0)
+        return np.stack([panel_cx + persp * (rel @ right), panel_cy - persp * (rel @ up)], axis=-1), depth
+
+    # Face primitives from the two CSV tori (depth-sorted painter's algorithm).
+    prims: list[tuple[float, str, object]] = []
+    sel_a = set(alignment.action_idx.tolist()) if alignment is not None else set()
+    sel_l = set(alignment.lang_idx.tolist()) if alignment is not None else set()
+    light = np.array([-0.35, -0.55, 0.76])
+    light /= np.linalg.norm(light)
+
+    for tag, series, idx, sel in [
+        ("action", action, ia, sel_a),
+        ("LLM", language, il, sel_l),
+    ]:
+        pts = series.points[idx].reshape(series.n_phi, series.n_theta, 3)[::stride, ::stride]
+        rgb = series.rgb[idx].reshape(series.n_phi, series.n_theta, 3)[::stride, ::stride]
+        sel_mask = np.zeros((series.n_phi, series.n_theta), dtype=bool)
+        if sel:
+            sel_mask.ravel()[list(sel)] = True
+        sel_mask = sel_mask[::stride, ::stride]
+        sc, dep = project(pts.reshape(-1, 3))
+        sc, dep = sc.reshape(pts.shape[:2] + (2,)), dep.reshape(pts.shape[:2])
+        m, n = pts.shape[:2]
+        for i in range(m):
+            i2 = (i + 1) % m
+            for j in range(n):
+                j2 = (j + 1) % n
+                corners = np.array([pts[i, j], pts[i, j2], pts[i2, j2], pts[i2, j]])
+                normal = np.cross(corners[1] - corners[0], corners[3] - corners[0])
+                nn = np.linalg.norm(normal)
+                if nn > 1e-12:
+                    normal /= nn
+                shade = 0.62 + 0.38 * abs(float(np.dot(normal, light)))
+                base = tuple(int(min(255, c * shade)) for c in rgb[i, j])
+                poly = [tuple(sc[i, j]), tuple(sc[i, j2]), tuple(sc[i2, j2]), tuple(sc[i2, j])]
+                z = 0.25 * (dep[i, j] + dep[i, j2] + dep[i2, j2] + dep[i2, j])
+                if sel_mask[i, j]:
+                    outline = (30, 230, 255, 220) if tag == "action" else (255, 215, 40, 235)
+                    prims.append((float(z) + 0.05, "poly", (poly, base, 150, outline)))
+                else:
+                    prims.append((float(z), "poly", (poly, base, 96, None)))
+    _draw_face_prims(draw, prims)
+
+    if alignment is not None:
+        merged = np.asarray(alignment.merged_surface, dtype=np.float64)
+        ms, md = project(merged)
+        for (x, y), z in sorted(zip(ms, md), key=lambda p: p[1], reverse=True):
+            draw.ellipse([x - 1.8, y - 1.8, x + 1.8, y + 1.8], fill=(30, 205, 85, 220))
+
+    # Readout panel
+    px0 = int(width * 0.66)
+    draw.line([(px0 - 6, 8), (px0 - 6, height - 8)], fill=(200, 210, 225, 255), width=1)
+    f_title, f_small, f_tiny = _font(12), _font(9), _font(8)
+    draw.text((px0, 8), "CSV face tori | label-driven merge", fill=(30, 40, 55, 255), font=f_title)
+    draw.text((px0, 26), f"timestep t = {int(action.times[f])}", fill=(80, 90, 110, 255), font=f_small)
+    y = 44
+    rows = [("delta d", f"{np.mean(action.delta_d[ia]):+.2f}", (60, 90, 140)),
+            ("delta ath", f"{np.mean(action.delta_ath[ia]):+.2f} deg", (200, 110, 30))]
+    if alignment is not None:
+        rows += [
+            ("spin (ath)", f"{np.degrees(alignment.spin_rad):+.1f} deg", (220, 130, 30)),
+            ("eversion (d)", f"{alignment.eversion:+.2f}", (220, 80, 40)),
+            ("label score", f"{alignment.label_score:.3f}", (40, 155, 70)),
+            ("min gap", f"{alignment.min_gap:.3f}", (40, 120, 170)),
+        ]
+    for label, val, rgb in rows:
+        draw.text((px0, y), label, fill=(*rgb, 255), font=f_small)
+        draw.text((px0 + 88, y), val, fill=(30, 40, 55, 255), font=f_small)
+        y += 14
+
+    # Time series of the combined face label at a representative face.
+    gx0, gy0 = px0, y + 8
+    gw, gh = width - px0 - 12, 68
+    draw.rectangle([gx0, gy0, gx0 + gw, gy0 + gh], outline=(210, 218, 230, 255), width=1)
+    j = int(np.argmax(np.abs(action.combined_label[ia])))
+    ts = np.arange(f + 1)
+    for series, rgb in [(action, (20, 120, 230)), (language, (230, 130, 30))]:
+        vals = series.combined_label[: f + 1, j]
+        pts = np.stack([
+            gx0 + gw * ts / max(1, len(action.times) - 1),
+            gy0 + gh * (0.5 - 0.42 * np.clip(vals, -1.2, 1.2)),
+        ], axis=-1)
+        if len(pts) > 1:
+            draw.line([tuple(p) for p in pts], fill=(*rgb, 255), width=1)
+    draw.line([(gx0, gy0 + gh * 0.5), (gx0 + gw, gy0 + gh * 0.5)], fill=(180, 190, 205, 200), width=1)
+    draw.text((gx0 + 3, gy0 + 2), "combined face-label time series", fill=(90, 100, 120, 255), font=f_tiny)
+
+    y = gy0 + gh + 8
+    for label, rgb in [
+        ("Action CSV faces", (20, 120, 230)),
+        ("Language CSV faces", (230, 130, 30)),
+        ("Matched faces (cyan/gold)", (30, 200, 230)),
+        ("Merged new manifold", (30, 205, 85)),
+    ]:
+        draw.rectangle([px0, y + 2, px0 + 8, y + 10], fill=(*rgb, 255))
+        draw.text((px0 + 14, y), label, fill=(55, 65, 80, 255), font=f_tiny)
+        y += 13
+    if response:
+        y += 4
+        for ln in _wrap_text(draw, f"Response: {response}", f_tiny, width - px0 - 10, max_lines=3):
+            draw.text((px0, y), ln, fill=(70, 80, 95, 255), font=f_tiny)
+            y += 11
+    draw.text((10, 8), f"3D tori from CSV | a_act -> surface label | non-overlap merge", fill=(30, 40, 55, 255), font=f_title)
+    return img
+
+
+def _angle_diff(a: float, b: float) -> float:
+    return (a - b + math.pi) % (2 * math.pi) - math.pi
+
+
+def _draw_face_prims(draw: ImageDraw.ImageDraw, prims: list[tuple[float, str, object]]) -> None:
+    for _, _, data in sorted(prims, key=lambda p: p[0], reverse=True):
+        poly, rgb, alpha, outline = data
+        draw.polygon(poly, fill=(*rgb, alpha))
+        if outline is not None:
+            draw.line(poly + [poly[0]], fill=outline, width=1)
+
+
+def animate_face_alignment(
+    bridge,
+    a_act: float = 25.01,
+    frame_indices: list[int] | None = None,
+    save_path: str | Path | None = "face_tori_alignment.gif",
+    fps: int = 6,
+    width: int = 720,
+    height: int = 340,
+    stride: int = 2,
+    response: str = "",
+) -> list[Image.Image]:
+    """Render the CSV 3D face tori with label-driven spin/eversion and merge."""
+    times = bridge.action.times.tolist()
+    if frame_indices is None:
+        frame_indices = list(range(len(times)))
+    images = []
+    for f in frame_indices:
+        al = bridge.label_driven_alignment(a_act, t=int(times[f]))
+        images.append(render_face_frame(bridge, f, al, width=width, height=height, response=response, stride=stride))
+    if save_path:
+        save_gif(images, save_path, fps=fps)
+        print(f"Saved animation to {save_path}", flush=True)
+    return images
+
+
 def _tab20() -> list[tuple[int, int, int]]:
     return [
         (31, 119, 180), (255, 127, 14), (44, 160, 44), (214, 39, 40), (148, 103, 189),

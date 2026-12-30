@@ -29,6 +29,7 @@ from an open-source LLM:
 | `paper2.tex`, `Figure_1.png`–`Figure_6.png` | Single-torus world model paper and figures | Draft |
 | `tmem_dual.py` | Dual interlocking tori: `DualTorusBrain`, `token_manifold`, label-match alignment, `compute_coupled_states` | Linked geometry fixed; GPT-2/MiniLM default, hash baseline optional |
 | `viz_tori.py` | Fast NumPy + Pillow ghosted-solid/wireframe renderer for tori, alignment animation, and skill manifold placement | Complete (Dec 29) |
+| `torus_faces.py` | 3D CSV face tori (`datacreated/*.csv`), time-delta combined labels, face alignment, non-overlap manifold merge | Complete (Dec 29) |
 | `llm_manifolds.py`, `validate_llm_manifolds.py` | Real GPT-2 token + MiniLM semantic encoders, cached forward passes, retrieval validation | Complete (Milestone 2) |
 | `paper3_figures.py`, `fridge_grounding.py` | Reproducible `Figure_7`–`Figure_10` and real-episode grounding/evaluation | Complete (Milestones 1 & 3) |
 | `validate_geometry.py` | Hopf-link clearance, linking number, retraction invariants, paper/code consistency, sweep benchmark | Complete (Milestone 4) |
@@ -133,8 +134,12 @@ can be swapped.
       `generate()` interface.
 - [ ] Add response-quality filters and consolidation (dedupe by cosine, decay/merge stale
       records, human confirmation gate for robotic actions).
-- [ ] Evaluate: does online response recording improve task-phrase retrieval and operator-rated
-      response usefulness over the static demo labels?
+- [x] CSV 3D face-tori design (`torus_faces.py`, `viz-faces`, `align --face-tori`):
+      per-frame torus fit to `datacreated/actiontori.csv` and `LLMtori.csv`,
+      common $(\varphi,\theta)$ face grid at max frame resolution, time-delta
+      combined scalar label $\tfrac12(z(\Delta d)+z(\Delta\theta))$ on the action
+      surface, label-driven spin ($\Delta\theta$) and eversion ($\Delta d$),
+      and non-overlapping manifold merge into `combined_surface`.
 - [ ] Evaluate: does online response recording improve task-phrase retrieval and operator-rated
       response usefulness over the static demo labels?
 

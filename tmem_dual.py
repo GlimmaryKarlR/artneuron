@@ -588,12 +588,49 @@ def alignment_pose_for_match(
     }
 
 
+def alignment_pose_from_faces(
+    brain: DualTorusBrain,
+    prompt: str,
+    a_act: float,
+    a_lang_init: float,
+    face_bridge=None,
+    t: int = 18,
+    min_gap: float = 0.08,
+) -> dict[str, object]:
+    """Align the secondary torus using label deltas from the CSV face tori.
+
+    The matched ``a_act`` anchors a floating-point combined label
+    (``0.5*(z(delta_d) + z(delta_ath))``) on the action torus surface; matching
+    labels align faces across time, derive spin from ``delta_ath`` and eversion
+    from ``delta_d``, and merge the manifolds without overlap.
+    """
+    pose = alignment_pose_for_match(brain, prompt, a_act, a_lang_init, min_gap=min_gap)
+    if face_bridge is None:
+        return pose
+    face_al = face_bridge.label_driven_alignment(a_act, t=t)
+    blended_act = np.asarray(pose["blended_act"], dtype=np.float64)
+    blended_lang = np.asarray(pose["blended_lang"], dtype=np.float64)
+    link_center = np.asarray(pose["link_center"], dtype=np.float64)
+    safe_offset = _clamp_translation_to_clearance(
+        link_center, np.asarray(face_al.move, dtype=np.float64), blended_act, blended_lang, min_gap=min_gap
+    )
+    return {
+        **pose,
+        "target_phase": float(face_al.spin_rad),
+        "safe_offset": safe_offset,
+        "face_driven_eversion": float(face_al.eversion),
+        "face_alignment": face_al,
+    }
+
+
 def align_secondary_torus_to_label(
     brain: DualTorusBrain,
     prompt: str,
     a_act: float,
     a_lang_init: float,
     frames: int = 90,
+    face_bridge=None,
+    t: int = 18,
 ) -> dict[str, np.ndarray | list[str] | float]:
     """Find label match on main toroid, then move/rotate/evert secondary torus to align.
 
@@ -602,10 +639,18 @@ def align_secondary_torus_to_label(
       - rotate: phase-align language ring to the locked label phase + synchronized sweep
       - eversion: breathe kappa through a full pulse (inflate/eversion then settle)
 
+    When ``face_bridge`` is supplied, spin and eversion derive from the matched
+    face-label time deltas (``delta_ath`` and ``delta_d``) instead of random
+    intervals, and the combined manifold includes the non-overlapping face merge.
+
     All moves are clamped so sampled action/language surfaces remain non-overlapping.
     Returns coupled states plus an aligned/combined manifold for generative response.
     """
-    pose = alignment_pose_for_match(brain, prompt, a_act, a_lang_init)
+    pose = (
+        alignment_pose_from_faces(brain, prompt, a_act, a_lang_init, face_bridge=face_bridge, t=t)
+        if face_bridge is not None
+        else alignment_pose_for_match(brain, prompt, a_act, a_lang_init)
+    )
     locked_a_lang = pose["locked_a_lang"]
     neighbors = pose["neighbors"]
     top_score = float(pose["top_score"])
@@ -642,9 +687,16 @@ def align_secondary_torus_to_label(
             + target_phase * (0.2 + 0.8 * move_gain)
             + 0.10 * math.sin(2.0 * math.pi * tau) * (1.0 - 0.5 * tau)
         )
-        # Eversion/breathing: pronounced pulse on match (0 -> 1 -> 0).
-        kappa = 0.5 * (1.0 - math.cos(2.0 * math.pi * tau))
-        eversion = math.sin(math.pi * tau)  # 0..1..0, explicit eversion amplitude
+        # Eversion/breathing: label-derived amplitude when face deltas are
+        # supplied, otherwise a pronounced pulse on match (0 -> 1 -> 0).
+        face_ev = pose.get("face_driven_eversion")
+        if face_ev is not None:
+            # Settle to the label-derived eversion value (no random interval).
+            eversion = float(face_ev) * move_gain
+            kappa = 0.5 * (1.0 - math.cos(2.0 * math.pi * tau)) * (0.35 + 0.65 * abs(float(face_ev)))
+        else:
+            kappa = 0.5 * (1.0 - math.cos(2.0 * math.pi * tau))
+            eversion = math.sin(math.pi * tau)  # 0..1..0, explicit eversion amplitude
 
         act_t = blended_act[t_idx]
         # Apply move + rotate(+eversion twist) to the secondary/language manifold.
@@ -718,6 +770,7 @@ def align_secondary_torus_to_label(
         "spk_seq": np.array(spk_seq),
         "safe_offset": safe_offset,
         "target_phase": target_phase,
+        "face_alignment": pose.get("face_alignment"),
     }
 
 
@@ -801,20 +854,38 @@ def self_learn_aligned_response(
     a_lang_init: float,
     frames: int = 48,
     label_prefix: str = "self_learned",
+    face_bridge=None,
+    t: int = 18,
 ) -> dict[str, object]:
     """On label match: align secondary torus, combine manifolds, and record a new response.
 
     The combined manifold (action + aligned language/coupled transfer) becomes a new
-    skill record. If a local generator is available (distilgpt2 backend), it also
-    generates a short response phrase; otherwise it uses the matched neighbor label.
+    skill record. If ``face_bridge`` is supplied, the spin/eversion derive from the
+    CSV face-label time deltas and the non-overlapping merged face manifold is
+    blended into the recorded ``combined_surface``. If a local generator is
+    available (distilgpt2 backend), it also generates a short response phrase;
+    otherwise it uses the matched neighbor label.
     """
-    sim = align_secondary_torus_to_label(brain, prompt, a_act, a_lang_init, frames=frames)
+    sim = align_secondary_torus_to_label(
+        brain, prompt, a_act, a_lang_init, frames=frames, face_bridge=face_bridge, t=t
+    )
     neighbors = sim["neighbor_labels"]
     locked_a_lang = float(sim["locked_a_lang"])
     combined = np.asarray(sim["combined_manifold"], dtype=np.float64)
     lang_surface = np.asarray(sim["lang_moved_seq"], dtype=np.float64)
     action_surface = np.asarray(sim["blended_act"], dtype=np.float64)
     align_final = float(sim["align_seq"][-1]) if len(sim["align_seq"]) else 0.0
+    face_al = sim.get("face_alignment")
+    if face_al is not None:
+        # Blend the label-aligned, non-overlapping merged face manifold into the
+        # combined surface (shape-safe: matched to the existing (T, N, 3) grid).
+        merged = np.asarray(face_al.merged_surface, dtype=np.float64)
+        t_len, n_seg, _ = combined.shape
+        mf = np.stack([
+            merged[np.linspace(0, len(merged) - 1, n_seg, dtype=int)]
+            for _ in range(t_len)
+        ])
+        combined = 0.65 * combined + 0.35 * mf
 
     _, matched_recs = brain.query_neighbors(prompt, a_act, a_lang_init, top_k=3)
     top_label = matched_recs[0][1].label if matched_recs else prompt[:32]
@@ -870,6 +941,16 @@ def self_learn_aligned_response(
         "alignment_final": align_final,
         "move_final": [float(x) for x in np.asarray(sim["move_seq"][-1]).tolist()] if len(sim["move_seq"]) else [0.0, 0.0, 0.0],
         "combined_manifold": combined,
+        **(
+            {
+                "face_label_score": float(face_al.label_score),
+                "face_spin_deg": float(math.degrees(face_al.spin_rad)),
+                "face_eversion": float(face_al.eversion),
+                "face_min_gap": float(face_al.min_gap),
+            }
+            if face_al is not None
+            else {}
+        ),
     }
 
 

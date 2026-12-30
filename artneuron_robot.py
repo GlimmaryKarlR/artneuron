@@ -622,6 +622,18 @@ def build_parser() -> argparse.ArgumentParser:
     align.add_argument("--brain", default=None, help="Existing brain package to extend")
     align.add_argument("--out", required=True, help="Output brain package directory")
     align.add_argument("--frames", type=int, default=48)
+    align.add_argument("--face-tori", action="store_true", help="Derive spin/eversion from CSV face-label time deltas")
+    align.add_argument("--t", type=int, default=18, help="CSV timestep for face-label alignment")
+
+    faces = sub.add_parser("viz-faces", help="Render the 3D CSV face tori with label-driven spin/eversion and merge")
+    faces.add_argument("--a-act", type=float, default=25.01, help="Action address anchored on the action torus surface")
+    faces.add_argument("--t", type=int, default=None, help="Single CSV timestep to render (default: all 32)")
+    faces.add_argument("--out", default="face_tori_alignment.gif")
+    faces.add_argument("--stride", type=int, default=2, help="Face subsampling stride (higher = faster)")
+    faces.add_argument("--fps", type=int, default=6)
+    faces.add_argument("--backend", choices=["gpt2", "hash"], default="hash")
+    faces.add_argument("--prompt", default="pull the fridge door open")
+    faces.add_argument("--show", action="store_true")
 
     return p
 
@@ -674,14 +686,59 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"saved_to": str(out), "kept": kept, "total_skills": len(brain.records)}, indent=2))
         return 0
 
+    if args.cmd == "viz-faces":
+        import torus_faces as tf
+        import viz_tori
+
+        bridge = tf.FaceTorusBridge()
+        times = bridge.action.times.tolist()
+        frame_indices = [min(range(len(times)), key=lambda i: abs(times[i] - args.t))] if args.t is not None else None
+        response = ""
+        if args.backend == "gpt2":
+            try:
+                brain = td.build_demo_brain(embedding_backend="gpt2")
+                _, nbs = brain.query_neighbors(args.prompt, args.a_act, 14.13, top_k=1)
+                if nbs:
+                    gen = f"Robot task: {args.prompt}. Matched action: {nbs[0][1].phrase}. Robot response:"
+                    response = _normalize_response(brain.encoder.generate(gen, max_new_tokens=14, temperature=0.75, top_k=40, seed=7), gen)
+            except Exception as e:
+                print(f"[artneuron] response generation skipped: {e}", file=sys.stderr)
+        images = viz_tori.animate_face_alignment(
+            bridge,
+            a_act=args.a_act,
+            frame_indices=frame_indices,
+            save_path=None if args.t is not None else args.out,
+            fps=args.fps,
+            stride=args.stride,
+            response=response,
+        )
+        if args.t is not None:
+            images[0].save(args.out)
+            print(f"Saved {args.out}", flush=True)
+        if args.show:
+            import matplotlib
+
+            if matplotlib.get_backend().lower() != "agg":
+                viz_tori.show_frames(images, fps=args.fps)
+            else:
+                images[0].show()
+        return 0
+
     if args.cmd == "align":
         brain = load_brain_package(args.brain, embedding_backend=args.backend) if args.brain else td.build_demo_brain(embedding_backend=args.backend)
+        face_bridge = None
+        if args.face_tori:
+            import torus_faces as tf
+
+            face_bridge = tf.FaceTorusBridge()
         result = td.self_learn_aligned_response(
             brain,
             prompt=args.prompt,
             a_act=args.a_act,
             a_lang_init=args.a_lang,
             frames=args.frames,
+            face_bridge=face_bridge,
+            t=args.t,
         )
         out = save_brain_package(brain, args.out)
         # Don't dump the manifold array in JSON.
