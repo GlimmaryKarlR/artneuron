@@ -20,7 +20,7 @@
   citecolor=blue
 }
 
-\title{Double-Helix Toroidal Calculus: Artificial Neuron, Face Labels, and Manifold Pathflow}
+\title{Generative Artificial Brain}
 \author{Karl Roesch}
 \date{December 29 2026}
 
@@ -28,21 +28,17 @@
 \maketitle
 
 \begin{abstract}
-We codify the mathematical structure of the ArtNueron interlocking action--language brain
-in three layers. First, the \emph{double helix} $\mathcal{H}=(\mathcal{T}_A,\mathcal{T}_L)$
+I codify the mathematical structure of the interlocking action--language brain
+in three layers. First, the $\mathcal{H}=(\mathcal{T}_A,\mathcal{T}_L)$
 is formalized as a Hopf-linked pair of solid tori whose cores trace a coupled pair of
 phase-shifted spirals; a clearance theorem guarantees that rotation and eversion never
-produce overlap. Second, the \emph{artificial neuron} is specified as a Riemann-zero
-harmonic address embedding, a 1-Lipschitz solid-torus retraction, a cubic RGB--luminance
-dendritic gate, and a leak-and-fire soma, with the coupled dual-torus drive made explicit.
+produce overlap. Second, the \emph{artificial neuron} is specified as an embedding, a 1-Lipschitz solid-torus, an RGB gate, and a leak-and-fire soma, with the dual-torus integrated.
 Third, the \emph{logic pathflow} is defined over discrete surface \emph{faces}: a common
 $(\varphi,\theta)$ face grid aligns action and language faces across timesteps, their
 time-delta fields $\Delta d$ and $\Delta\theta$ form a floating-point label
 $\ell=\tfrac12(z(\Delta d)+z(\Delta\theta))$ anchored on $\mathcal{T}_A$, and a label match
-drives a constrained move--rotate--eversion pose whose non-overlapping face merge generates
-a new manifold appended to the skill library. All constants agree with
-\texttt{tmem\_dual.py}, \texttt{torus\_faces.py}, and \texttt{artneuron\_robot.py}, and the
-analytic invariants are checked by \texttt{validate\_geometry.py}.
+drives a constrained move--rotate--eversion action whose non-overlapping face merge generates
+a new manifold appended to the skill library.
 \end{abstract}
 
 \section{Notation and Objects}
@@ -56,7 +52,7 @@ analytic invariants are checked by \texttt{validate\_geometry.py}.
 \toprule
 \textbf{Symbol} & \textbf{Mathematical object} & \textbf{Realization} \\
 \midrule
-$\mathcal{T}_A,\mathcal{T}_L$ & Action and language solid tori (double helix $\mathcal{H}$) & \texttt{tmem\_dual.py} \\
+$\mathcal{T}_A,\mathcal{T}_L$ & Action and language solid tori ( $\mathcal{H}$) & \texttt{tmem\_dual.py} \\
 $\mathcal{M}$ & Append-only library of skill manifolds $\{m_i\}$ & \texttt{SkillRecord} \\
 $\Psi_m^{\mathrm{act}},\Psi_m^{\mathrm{lang}}$ & Action/language spines of record $m$ & \texttt{action\_surface}, \texttt{lang\_surface} \\
 $\mathcal{F}_t^{A},\mathcal{F}_t^{L}$ & Face sets of the 3D CSV tori at timestep $t$ & \texttt{actiontori.csv}, \texttt{LLMtori.csv} \\
@@ -83,7 +79,7 @@ response} from token/phrase embeddings. The library evolves only by insertion,
 $\mathcal{M}_{t+1}=\mathcal{M}_t\cup\{m_{\mathrm{new}}\}$, never by overwriting an existing
 action world model.
 
-\section{The Double Helix: Linked Toroidal Geometry}
+\section{Toroidal Geometry}
 \subsection{Analytic Hopf-Link Pair}
 Let $\mathcal{T}_A = \mathcal{T}(C_A,r_A)$ be the solid torus around the core circle
 $C_A(\alpha)=(R_A\cos\alpha,R_A\sin\alpha,0)$ with $(R_A,r_A)=(4.0,1.35)$. The language
@@ -94,7 +90,7 @@ torus $\mathcal{T}_L=\mathcal{T}(C_L,r_L(\kappa))$ has core
   \label{eq:coreL}
 \end{equation}
 centered at the link point $\mathbf{c}_L=(R_A,0,0)$ and rotated by $\varphi$ about the
-link axis ($x$-axis), with breathing tube radius
+link axis ($x$-axis), with tube radius
 $r_L(\kappa)=0.65(0.90+0.16\kappa)\in[0.585,0.689]$ for $\kappa\in[0,1]$ and
 $|\varphi|\le\varphi_0=0.45$~rad. Since $\rho(q)=\sqrt{x^2+y^2}$ and
 $d(q,C_A)=\sqrt{(\rho(q)-R_A)^2+z^2}$, substituting \eqref{eq:coreL} reduces the core
@@ -107,7 +103,7 @@ distance to a one-dimensional minimization
 At $\varphi=0$, $d_{\min}(R_L,0)=R_L$; at the extreme rotation,
 $d_{\min}(2.35,0.45)=2.0957$.
 
-\begin{theorem}[Double-helix clearance]
+\begin{theorem}[toroid clearance]
   $\mathcal{T}_A(R_A,r_A)\cap\mathcal{T}_L(R_L,r_L(\kappa),\varphi)=\varnothing$ whenever
   \begin{equation}
     d_{\min}(R_L,\varphi)>r_A+r_L(\kappa),
@@ -133,9 +129,9 @@ $r_{\mathrm{shared}}=\min(R_L,0.52R_A)=2.08$ lies inside $\mathcal{T}_L$'s tube
 ($R_L-r_{\mathrm{shared}}=0.27<0.585$) and outside $\mathcal{T}_A$'s tube
 ($2.08>r_A$), forming the shared interior neck through which coupled transfer occurs.
 
-\subsection{Coupled Double-Helix Spiral}
-Under the cycle parameter $\tau\in[0,1)$ the two core spines execute a phase-coupled
-spiral about the link axis:
+\subsection{Coupled Toroid}
+Under the cycle parameter $\tau\in[0,1)$ the two cores
+rotate about the axis:
 \begin{align}
   \kappa(\tau) &= \tfrac12\big(1-\cos 2\pi\tau\big),
   & \varphi(\tau) &= \varphi_0\sin 2\pi\tau, \\
@@ -144,8 +140,7 @@ spiral about the link axis:
   \qquad \omega=2\pi .
   \label{eq:helix}
 \end{align}
-The pair $(\Gamma_A,\Gamma_L)$ is the \emph{double helix}: two interlocked phase-locked
-spirals whose separation is lower-bounded by \eqref{eq:clearance} at every $\tau$. Eversion
+The pair $(\Gamma_A,\Gamma_L)$ is the \emph{double toroid}: two interlocked  separation is lower-bounded by \eqref{eq:clearance} at every $\tau$. Eversion
 is realized physically as a bounded neck-channel deformation rather than literal inversion
 of a rigid torus in $\mathbb{R}^3$:
 \begin{equation}
@@ -157,7 +152,7 @@ of a rigid torus in $\mathbb{R}^3$:
 \end{equation}
 with $\mathbf{Q}(\tau)=\mathcal{R}_x(\varphi(\tau))$ and $\beta=0.35$.
 
-\subsection{Discrete 3D Face-Torus Data Model}
+\subsection{Discrete 3D Face}
 The CSV surfaces $\mathcal{F}_t^{A},\mathcal{F}_t^{L}$ ($t=2,\dots,33$) encode, for each
 face $n$, a position $\mathbf{p}_{t,n}\in\mathbb{R}^3$, unit normal $\mathbf{N}_{t,n}$,
 shading $\mathbf{c}_{t,n}\in\{0,\dots,255\}^3$, camera distance
@@ -186,9 +181,8 @@ Every face is assigned toroidal coordinates
 \end{equation}
 
 \section{The Artificial Neuron}
-\subsection{Riemann-Zero Harmonic Address}
-Let $\{\gamma_k\}_{k=1}^{K}$ ($K=25$) be the first non-trivial Riemann zeta-zero ordinates.
-An address $a\in\mathbb{R}$ is embedded by incommensurate harmonics into the nested torus:
+\subsection{I space}
+Let $\{\gamma_k\}_{k=1}^{K}$ ($K=25$) be an address $a\in\mathbb{R}$ nested into the torus:
 \begin{align}
   \rho(a) &= R+\sum_{k=2}^{K}r_k\cos\!\Big(\frac{\pi a}{\gamma_k}\Big),
   & Z(a) &= \sum_{k=2}^{K}r_k\sin\!\Big(\frac{\pi a}{\gamma_k}\Big), \\
@@ -197,8 +191,8 @@ An address $a\in\mathbb{R}$ is embedded by incommensurate harmonics into the nes
   \qquad \sum_{k\ge2}r_k=\frac{0.35}{1-0.4}=0.5833<r_A .
   \label{eq:embed}
 \end{align}
-Its decayed complex signature $\mathbf{z}(a)=(w_k e^{i\pi a/\gamma_k})_{k=1}^{K}$,
-$w_0=1$, $w_k=1.5\,\alpha^{k-1}$, $\alpha=0.4$, defines the phase similarity
+ $\mathbf{z}(a)=(w_k e^{i\pi a/\gamma_k})_{k=1}^{K}$,
+$w_0=1$, $w_k=1.5\,\alpha^{k-1}$, $\alpha=0.4$, defines the phase.
 \begin{equation}
   S(a,b)=\frac{\operatorname{Re}\langle\mathbf{z}(a),\mathbf{z}(b)\rangle}
                {\|\mathbf{z}(a)\|\,\|\mathbf{z}(b)\|+\epsilon},
@@ -208,7 +202,7 @@ $w_0=1$, $w_k=1.5\,\alpha^{k-1}$, $\alpha=0.4$, defines the phase similarity
 \end{equation}
 $A(q,m)$ is the label-match score that couples the action world model to the LLM manifolds.
 
-\subsection{Solid-Torus Retraction}
+\subsection{Torus Surface}
 With $C_R=\{(R\cos\phi,R\sin\phi,0)\}$, write $u=\rho-R$, $d(p)=\sqrt{u^2+z^2}$, and define
 $\mathcal{R}_{R,r}(p)$ by $(u,z)\mapsto s(u,z)$ with $s=\min(1,r/d(p))$ at fixed $\phi$.
 Then $\mathcal{R}_{R,r}$ is (i)~bounded, $d(\mathcal{R}_{R,r}(p))\le r$; (ii)~idempotent;
@@ -218,7 +212,7 @@ and coupled surfaces inside $\mathcal{T}_A$ without overwriting the action manif
 
 \subsection{Cubic RGB Gate and Leak-and-Fire Soma}
 For $N$ surface segments with Hilbert states $\psi_{t,i}$, define inter-manifold displacement
-and its normalized dark-to-light gate
+and its  gate
 \begin{equation}
   \delta_i(t)=\|\psi_{t,i}-\psi_{t-1,i}\|_2,
   \qquad
@@ -235,11 +229,13 @@ The single-torus artificial neuron integrates spatial, cubic RGB, and angular-ve
   \qquad
   \sigma(u)=\frac{1}{1+e^{-u}},
   \qquad
+\end{equation}
+\begin{equation}
   s(t)=\mathbb{I}[u(t)\ge v_{\mathrm{th}}].
   \label{eq:neuron1}
 \end{equation}
 The cubic factor $\lambda_i^3$ enforces dendritic sparsity on stationary segments. On the
-double helix, the coupled soma replaces \eqref{eq:neuron1} with the leaky integrator
+toroids, the coupled soma replaces \eqref{eq:neuron1} with the leaky integrator
 \begin{align}
   \lambda_i(t)&=\frac{\|\psi_{t,i}^{\mathrm{coupled}}-\psi_{t,i}^{\mathrm{act}}\|}
                     {\max_j\|\psi_{t,j}^{\mathrm{coupled}}-\psi_{t,j}^{\mathrm{act}}\|+\epsilon},
@@ -255,7 +251,7 @@ A soma spike on a matched label is the write-condition for generating a new mani
 
 \section{Face-Label Calculus and Alignment}
 \subsection{Common Face Grid and Delta Labels}
-The face counts of consecutive CSV frames vary (3813 to 7921). To align faces across time,
+ To align faces across time,
 choose $G=\{(\varphi_k,\vartheta_j)\}$ with
 $N_\varphi=96$, $N_\vartheta=\lceil N_{\max}/N_\varphi\rceil=83$, so $|G|=7968\ge N_{\max}$.
 Each frame's faces are resampled onto $G$ by inverse-distance weighting in the periodic
@@ -372,7 +368,7 @@ Each arrow is a total, inspectable map:
 \end{enumerate}
 
 \begin{algorithm}[h!]
-\caption{Double-helix alignment and manifold generation step.}
+\caption{Alignment and manifold generation step.}
 \label{alg:pathflow}
 \begin{algorithmic}[1]
 \Require observation $\mathcal{O}_t$, library $\mathcal{M}_t$, face series $\mathcal{F}^A,\mathcal{F}^L$, clearances $\delta,\delta_{\mathrm{face}}$
@@ -423,10 +419,8 @@ rather than literal inversion; boundary alignment \eqref{eq:correspondence}--\eq
 is a nearest-label face pairing with a midpoint bridge, not a topological seam solver;
 fridge labels are kinematic proxies; and the local generator is a small 82M-parameter model,
 so the pathflow is a perception/semantic-bridging prototype rather than a general intelligence.
-Structural LaTeX checks (brace/environment balance and resolved references) pass; PDF
-compilation requires a TeX distribution not installed on this machine.
 
 \section*{Licensing and Reciprocity Note}
-Consistent with the prior architecture notes, this work is intended for reciprocal open-source use by individuals, researchers, and organizations that support public commons infrastructure or contribute upstream; commercial extraction outside those terms would require a separate bilateral agreement.
+Consistent with the prior architecture notes, this work is intended for reciprocal open-source use by individuals, researchers, and organizations that support public commons infrastructure or contribute upstream; commercial extraction outside those terms would require a separate bilateral agreement. Free to use by small business, under 50 employees or 1 million USD in revenue.
 
 \end{document}
