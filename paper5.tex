@@ -1,0 +1,432 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts,bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  urlcolor=blue,
+  citecolor=blue
+}
+
+\title{Double-Helix Toroidal Calculus: Artificial Neuron, Face Labels, and Manifold Pathflow}
+\author{Karl Roesch}
+\date{December 29 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We codify the mathematical structure of the ArtNueron interlocking action--language brain
+in three layers. First, the \emph{double helix} $\mathcal{H}=(\mathcal{T}_A,\mathcal{T}_L)$
+is formalized as a Hopf-linked pair of solid tori whose cores trace a coupled pair of
+phase-shifted spirals; a clearance theorem guarantees that rotation and eversion never
+produce overlap. Second, the \emph{artificial neuron} is specified as a Riemann-zero
+harmonic address embedding, a 1-Lipschitz solid-torus retraction, a cubic RGB--luminance
+dendritic gate, and a leak-and-fire soma, with the coupled dual-torus drive made explicit.
+Third, the \emph{logic pathflow} is defined over discrete surface \emph{faces}: a common
+$(\varphi,\theta)$ face grid aligns action and language faces across timesteps, their
+time-delta fields $\Delta d$ and $\Delta\theta$ form a floating-point label
+$\ell=\tfrac12(z(\Delta d)+z(\Delta\theta))$ anchored on $\mathcal{T}_A$, and a label match
+drives a constrained move--rotate--eversion pose whose non-overlapping face merge generates
+a new manifold appended to the skill library. All constants agree with
+\texttt{tmem\_dual.py}, \texttt{torus\_faces.py}, and \texttt{artneuron\_robot.py}, and the
+analytic invariants are checked by \texttt{validate\_geometry.py}.
+\end{abstract}
+
+\section{Notation and Objects}
+\label{sec:notation}
+
+\begin{table}[h!]
+\centering
+\caption{Primitive objects and their code realizations.}
+\label{tab:objects}
+\begin{tabular}{@{}p{3.2cm}p{6.0cm}p{4.4cm}@{}}
+\toprule
+\textbf{Symbol} & \textbf{Mathematical object} & \textbf{Realization} \\
+\midrule
+$\mathcal{T}_A,\mathcal{T}_L$ & Action and language solid tori (double helix $\mathcal{H}$) & \texttt{tmem\_dual.py} \\
+$\mathcal{M}$ & Append-only library of skill manifolds $\{m_i\}$ & \texttt{SkillRecord} \\
+$\Psi_m^{\mathrm{act}},\Psi_m^{\mathrm{lang}}$ & Action/language spines of record $m$ & \texttt{action\_surface}, \texttt{lang\_surface} \\
+$\mathcal{F}_t^{A},\mathcal{F}_t^{L}$ & Face sets of the 3D CSV tori at timestep $t$ & \texttt{actiontori.csv}, \texttt{LLMtori.csv} \\
+$G$ & Common face grid $(\varphi_k,\theta_j)$ & \texttt{TorusFaceSeries} \\
+$\ell_t(k,j)$ & Combined face-label time-delta series & \texttt{combined\_label} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A \emph{manifold} in this work is a discrete surface patch
+$\Psi\in(\mathbb{R}^3)^{T\times N}$: $T$ temporal samples of $N$ segments or faces, each
+carrying a bounded address and a surface state. A skill record is the tuple
+\begin{equation}
+  m = \big(\ell_m,\;\ell_m^{\text{text}},\;a_m,\;a_m^{*},\;\mathbf{e}_m,\;
+           \Psi_m^{\mathrm{act}},\;\Psi_m^{\mathrm{lang}},\;\Psi_m^{\mathrm{comb}}\big),
+  \label{eq:record}
+\end{equation}
+where $a_m$ is the action-torus address, $a_m^{*}$ the locked language address,
+$\mathbf{e}_m\in\mathbb{R}^{d}$ a phrase embedding ($d=384$ for MiniLM, $d=768$ for
+GPT-2 hidden states), and $\Psi_m^{\mathrm{comb}}$ the generated combined manifold
+(optional until a label-match alignment occurs). Actions are saved as \emph{sequential}
+manifolds built from rolling video windows; language manifolds are saved \emph{per prompt
+response} from token/phrase embeddings. The library evolves only by insertion,
+$\mathcal{M}_{t+1}=\mathcal{M}_t\cup\{m_{\mathrm{new}}\}$, never by overwriting an existing
+action world model.
+
+\section{The Double Helix: Linked Toroidal Geometry}
+\subsection{Analytic Hopf-Link Pair}
+Let $\mathcal{T}_A = \mathcal{T}(C_A,r_A)$ be the solid torus around the core circle
+$C_A(\alpha)=(R_A\cos\alpha,R_A\sin\alpha,0)$ with $(R_A,r_A)=(4.0,1.35)$. The language
+torus $\mathcal{T}_L=\mathcal{T}(C_L,r_L(\kappa))$ has core
+\begin{equation}
+  C_L(\psi;\varphi)=\big(R_A+R_L\cos\psi,\;-R_L\sin\psi\sin\varphi,\;R_L\sin\psi\cos\varphi\big),
+  \qquad R_L=2.35,
+  \label{eq:coreL}
+\end{equation}
+centered at the link point $\mathbf{c}_L=(R_A,0,0)$ and rotated by $\varphi$ about the
+link axis ($x$-axis), with breathing tube radius
+$r_L(\kappa)=0.65(0.90+0.16\kappa)\in[0.585,0.689]$ for $\kappa\in[0,1]$ and
+$|\varphi|\le\varphi_0=0.45$~rad. Since $\rho(q)=\sqrt{x^2+y^2}$ and
+$d(q,C_A)=\sqrt{(\rho(q)-R_A)^2+z^2}$, substituting \eqref{eq:coreL} reduces the core
+distance to a one-dimensional minimization
+\begin{equation}
+  d_{\min}(R_L,\varphi)=\min_{\psi\in[0,2\pi)}
+    \sqrt{\big(\rho(C_L(\psi;\varphi))-R_A\big)^2+z(C_L(\psi;\varphi))^2}.
+  \label{eq:dmin}
+\end{equation}
+At $\varphi=0$, $d_{\min}(R_L,0)=R_L$; at the extreme rotation,
+$d_{\min}(2.35,0.45)=2.0957$.
+
+\begin{theorem}[Double-helix clearance]
+  $\mathcal{T}_A(R_A,r_A)\cap\mathcal{T}_L(R_L,r_L(\kappa),\varphi)=\varnothing$ whenever
+  \begin{equation}
+    d_{\min}(R_L,\varphi)>r_A+r_L(\kappa),
+    \qquad
+    \operatorname{gap}(\kappa,\varphi):=d_{\min}(R_L,\varphi)-r_A-r_L(\kappa)>0,
+    \label{eq:clearance}
+  \end{equation}
+  and the cores satisfy $|Lk(C_A,C_L)|=1$ throughout the connected admissible parameter box.
+\end{theorem}
+\begin{proof}
+  For any $p\in\mathcal{T}_A$, $q\in\mathcal{T}_L$, the triangle inequality gives
+  $\|p-q\|\ge d(q,C_A)-r_A\ge d_{\min}(R_L,\varphi)-r_A-r_L(\kappa)>0$, so the solid tori
+  are disjoint. The core $C_L$ crosses the disk bounded by $C_A$ transversally once and stays
+  separated from $C_A$ by \eqref{eq:clearance}; hence the Gauss linking integral cannot change
+  continuously and remains $\pm1$.
+\end{proof}
+
+The verified constants give $\min_{\kappa,\varphi}\operatorname{gap}=0.0567$ over the
+independent box $[0,1]\times[-\varphi_0,\varphi_0]$ and $0.1060$ along the synchronized
+cycle; mesh-surface sampling yields $0.1396$ and numerical Gauss integration gives
+$|Lk|=1.000000$. A coupling guide circle of radius
+$r_{\mathrm{shared}}=\min(R_L,0.52R_A)=2.08$ lies inside $\mathcal{T}_L$'s tube
+($R_L-r_{\mathrm{shared}}=0.27<0.585$) and outside $\mathcal{T}_A$'s tube
+($2.08>r_A$), forming the shared interior neck through which coupled transfer occurs.
+
+\subsection{Coupled Double-Helix Spiral}
+Under the cycle parameter $\tau\in[0,1)$ the two core spines execute a phase-coupled
+spiral about the link axis:
+\begin{align}
+  \kappa(\tau) &= \tfrac12\big(1-\cos 2\pi\tau\big),
+  & \varphi(\tau) &= \varphi_0\sin 2\pi\tau, \\
+  \Gamma_A(\tau) &= C_A(\alpha_0+\omega\tau),
+  & \Gamma_L(\tau) &= C_L(\psi_0+\omega\tau;\varphi(\tau)),
+  \qquad \omega=2\pi .
+  \label{eq:helix}
+\end{align}
+The pair $(\Gamma_A,\Gamma_L)$ is the \emph{double helix}: two interlocked phase-locked
+spirals whose separation is lower-bounded by \eqref{eq:clearance} at every $\tau$. Eversion
+is realized physically as a bounded neck-channel deformation rather than literal inversion
+of a rigid torus in $\mathbb{R}^3$:
+\begin{equation}
+  \Psi_{\mathrm{coupled}}(t)=\mathcal{R}_{R_A,r_A}\!\Big(
+    (1-\beta\kappa(\tau))\Psi^{\mathrm{act}}(t)
+    +\beta\kappa(\tau)\,\mathbf{Q}(\tau)\big(\Psi^{\mathrm{lang}}(t)-\mathbf{c}_L\big)
+    +\beta\kappa(\tau)\mathbf{c}_L\Big),
+  \label{eq:coupled}
+\end{equation}
+with $\mathbf{Q}(\tau)=\mathcal{R}_x(\varphi(\tau))$ and $\beta=0.35$.
+
+\subsection{Discrete 3D Face-Torus Data Model}
+The CSV surfaces $\mathcal{F}_t^{A},\mathcal{F}_t^{L}$ ($t=2,\dots,33$) encode, for each
+face $n$, a position $\mathbf{p}_{t,n}\in\mathbb{R}^3$, unit normal $\mathbf{N}_{t,n}$,
+shading $\mathbf{c}_{t,n}\in\{0,\dots,255\}^3$, camera distance
+$d_{t,n}=\|\mathbf{p}_{t,n}-\mathbf{c}_{\mathrm{cam}}\|$ with
+$\mathbf{c}_{\mathrm{cam}}=(21.285,-1.097,-13.605)$, and polar normal angle
+$\theta^{\mathrm{polar}}_{t,n}=\arccos(N_{t,n,z})\in[0^\circ,180^\circ]$. Each frame is
+fitted to a torus pose $T_t=(\mathbf{c}_t,\mathbf{a}_t,\mathbf{u}_t,\mathbf{v}_t,R_t,r_t)$
+by minimizing the surface residual
+\begin{equation}
+  \min_{T_t}\sum_{n\in\mathcal{F}_t}
+    \Big(\sqrt{(\rho_n(T_t)-R_t)^2+\xi_n(T_t)^2}-r_t\Big)^2,
+  \label{eq:posefit}
+\end{equation}
+where $\xi_n=(\mathbf{p}_{t,n}-\mathbf{c}_t)\cdot\mathbf{a}_t$ and
+$\rho_n=\|(\mathbf{p}_{t,n}-\mathbf{c}_t)-\xi_n\mathbf{a}_t\|$. The fit recovers
+$R_t\approx15.8$, $r_t\approx7.42$, $z\sim5.5$; $\mathbf{a}_t=\hat{\mathbf{z}}$ for
+$\mathcal{F}^{A}$ and horizontal, precessing at $\approx8.1^\circ$/frame with orbit radius
+$\approx15$ for $\mathcal{F}^{L}$ — a discrete realization of $\mathcal{H}$ at larger scale.
+Every face is assigned toroidal coordinates
+\begin{equation}
+  \varphi_{t,n}=\operatorname{atan2}\!\big((\mathbf{p}_{t,n}-\mathbf{c}_t)\cdot\mathbf{v}_t,
+                                           (\mathbf{p}_{t,n}-\mathbf{c}_t)\cdot\mathbf{u}_t\big),
+  \qquad
+  \vartheta_{t,n}=\operatorname{atan2}\!\big(\xi_n,\rho_n-R_t\big).
+  \label{eq:coords}
+\end{equation}
+
+\section{The Artificial Neuron}
+\subsection{Riemann-Zero Harmonic Address}
+Let $\{\gamma_k\}_{k=1}^{K}$ ($K=25$) be the first non-trivial Riemann zeta-zero ordinates.
+An address $a\in\mathbb{R}$ is embedded by incommensurate harmonics into the nested torus:
+\begin{align}
+  \rho(a) &= R+\sum_{k=2}^{K}r_k\cos\!\Big(\frac{\pi a}{\gamma_k}\Big),
+  & Z(a) &= \sum_{k=2}^{K}r_k\sin\!\Big(\frac{\pi a}{\gamma_k}\Big), \\
+  X(a) &= \rho(a)\cos\!\Big(\frac{\pi a}{\gamma_1}\Big),
+  & Y(a) &= \rho(a)\sin\!\Big(\frac{\pi a}{\gamma_1}\Big),
+  \qquad \sum_{k\ge2}r_k=\frac{0.35}{1-0.4}=0.5833<r_A .
+  \label{eq:embed}
+\end{align}
+Its decayed complex signature $\mathbf{z}(a)=(w_k e^{i\pi a/\gamma_k})_{k=1}^{K}$,
+$w_0=1$, $w_k=1.5\,\alpha^{k-1}$, $\alpha=0.4$, defines the phase similarity
+\begin{equation}
+  S(a,b)=\frac{\operatorname{Re}\langle\mathbf{z}(a),\mathbf{z}(b)\rangle}
+               {\|\mathbf{z}(a)\|\,\|\mathbf{z}(b)\|+\epsilon},
+  \qquad
+  A(q,m)=0.30\,S(a,a_m)+0.30\,S(a^{*},a_m^{*})+0.40\,\langle\mathbf{e}_q,\mathbf{e}_m\rangle .
+  \label{eq:address}
+\end{equation}
+$A(q,m)$ is the label-match score that couples the action world model to the LLM manifolds.
+
+\subsection{Solid-Torus Retraction}
+With $C_R=\{(R\cos\phi,R\sin\phi,0)\}$, write $u=\rho-R$, $d(p)=\sqrt{u^2+z^2}$, and define
+$\mathcal{R}_{R,r}(p)$ by $(u,z)\mapsto s(u,z)$ with $s=\min(1,r/d(p))$ at fixed $\phi$.
+Then $\mathcal{R}_{R,r}$ is (i)~bounded, $d(\mathcal{R}_{R,r}(p))\le r$; (ii)~idempotent;
+(iii)~interior-preserving; (iv)~radial; and (v)~1-Lipschitz on $\rho\ge R-r$, since it is the
+metric projection onto a convex disk in each normal cross-section. This keeps all generated
+and coupled surfaces inside $\mathcal{T}_A$ without overwriting the action manifold.
+
+\subsection{Cubic RGB Gate and Leak-and-Fire Soma}
+For $N$ surface segments with Hilbert states $\psi_{t,i}$, define inter-manifold displacement
+and its normalized dark-to-light gate
+\begin{equation}
+  \delta_i(t)=\|\psi_{t,i}-\psi_{t-1,i}\|_2,
+  \qquad
+  \lambda_i(t)=\frac{\delta_i(t)-\min_j\delta_j(t)}
+                    {\max_j\delta_j(t)-\min_j\delta_j(t)+\epsilon}\in[0,1].
+  \label{eq:lambda}
+\end{equation}
+The single-torus artificial neuron integrates spatial, cubic RGB, and angular-velocity terms:
+\begin{equation}
+  u(t)=\underbrace{\sum_i w_i x_i z_i}_{\text{spatial}}
+      +\underbrace{\sum_i \lambda_i(t)^3\,r_i g_i b_i}_{\text{RGB luminance gate}}
+      +\underbrace{\sum_i\theta_i+n\sum_j v_{x,j}v_{y,j}v_{z,j}}_{\text{angular velocity}}
+      +b,
+  \qquad
+  \sigma(u)=\frac{1}{1+e^{-u}},
+  \qquad
+  s(t)=\mathbb{I}[u(t)\ge v_{\mathrm{th}}].
+  \label{eq:neuron1}
+\end{equation}
+The cubic factor $\lambda_i^3$ enforces dendritic sparsity on stationary segments. On the
+double helix, the coupled soma replaces \eqref{eq:neuron1} with the leaky integrator
+\begin{align}
+  \lambda_i(t)&=\frac{\|\psi_{t,i}^{\mathrm{coupled}}-\psi_{t,i}^{\mathrm{act}}\|}
+                    {\max_j\|\psi_{t,j}^{\mathrm{coupled}}-\psi_{t,j}^{\mathrm{act}}\|+\epsilon},
+  \qquad
+  \overline{\lambda^3}=\frac1N\sum_i\lambda_i(t)^3,\\
+  d(t)&=1.6\tanh\!\big(0.8\,A_{\max}+1.2\,\kappa(\tau)\overline{\lambda^3}
+                     +0.6\,\operatorname{align}(\tau)-0.45\big),\\
+  u(t)&=0.65\,u(t-1)(1-s(t-1))+0.35\,d(t),
+  \qquad s(t)=\mathbb{I}[u(t)\ge v_{\mathrm{th}}],\quad v_{\mathrm{th}}=0.55 .
+  \label{eq:neuron2}
+\end{align}
+A soma spike on a matched label is the write-condition for generating a new manifold.
+
+\section{Face-Label Calculus and Alignment}
+\subsection{Common Face Grid and Delta Labels}
+The face counts of consecutive CSV frames vary (3813 to 7921). To align faces across time,
+choose $G=\{(\varphi_k,\vartheta_j)\}$ with
+$N_\varphi=96$, $N_\vartheta=\lceil N_{\max}/N_\varphi\rceil=83$, so $|G|=7968\ge N_{\max}$.
+Each frame's faces are resampled onto $G$ by inverse-distance weighting in the periodic
+torus-parameter embedding
+$\Phi(\varphi,\vartheta)=\big(R\cos\varphi,R\sin\varphi,r\cos\vartheta,r\sin\vartheta\big)$.
+For corresponding faces $(k,j)$ at timesteps $t-1,t$ define
+\begin{equation}
+  \Delta d_t(k,j)=d_t(k,j)-d_{t-1}(k,j),
+  \qquad
+  \Delta\theta_t(k,j)=\operatorname{wrap}_{[-180^\circ,180^\circ]}
+    \big(\theta^{\mathrm{polar}}_t(k,j)-\theta^{\mathrm{polar}}_{t-1}(k,j)\big).
+  \label{eq:delta}
+\end{equation}
+With $\sigma_d,\sigma_\theta$ the standard deviations over the series, the \emph{floating-point
+label} anchored on each face of $\mathcal{T}_A$ is
+\begin{equation}
+  \boxed{\;\ell_t(k,j)=\tfrac12\big(z(\Delta d_t(k,j))+z(\Delta\theta_t(k,j))\big),\qquad
+         z(x)=x/\sigma_x,\qquad
+         \ell_t^{\mathrm{mag}}=\sqrt{z(\Delta d_t)^2+z(\Delta\theta_t)^2}\;}
+  \label{eq:facelabel}
+\end{equation}
+with $\Delta d_t(\cdot),\Delta\theta_t(\cdot)=0$ at the initial frame. An action address
+$a_{\mathrm{act}}\in[0,60]$ selects an anchor percentile
+$\lambda(a_{\mathrm{act}})=5+90\,a_{\mathrm{act}}/60$ of $\ell_t$, thereby placing the label
+on the \emph{surface of the first torus}.
+
+\subsection{Constrained Move--Rotate--Eversion Pose}
+Let $A\subset\mathcal{T}_A$ be the matched action face set selected by $|\ell_t-\lambda|$,
+and $L\subset\mathcal{T}_L$ its label-matched language faces obtained by nearest-neighbour
+matching in the two-dimensional delta-signature space $(z(\Delta d),z(\Delta\theta))$.
+Define the face-label correspondence
+\begin{equation}
+  \pi^{*}=\arg\min_{\pi:A\to L}\ \sum_{i\in A}
+    \big\|\mathbf{s}_A(i)-\mathbf{s}_L(\pi(i))\big\|_2^2,
+  \qquad
+  \mathbf{s}_\bullet=\big(z(\Delta d),z(\Delta\theta)\big),
+  \label{eq:correspondence}
+\end{equation}
+with score $\Gamma=\exp\big(-\tfrac12\overline{\|\mathbf{s}_A-\mathbf{s}_L\circ\pi^*\|}\big)$.
+The spin and eversion amplitudes are label-derived:
+\begin{equation}
+  \alpha_{\mathrm{spin}}=\frac{\pi}{180}\,\overline{\Delta\theta_t\big|_{A}},
+  \qquad
+  \epsilon_{\mathrm{evert}}=\operatorname{clip}\!\Big(\tfrac13\overline{z(\Delta d_t)\big|_{\pi^*(A)}},-\tfrac35,\tfrac35\Big).
+  \label{eq:spinevert}
+\end{equation}
+Applying rotation about the action axis $\mathbf{a}_A$, radial eversion scaling, and a
+translation $\mathbf{m}$ gives the aligned language faces
+\begin{equation}
+  L'(\mathbf{m})=\mathbf{c}_{L'}+(1+\epsilon_{\mathrm{evert}})
+    \mathbf{R}_{\mathbf{a}_A}(\alpha_{\mathrm{spin}})(L-\mathbf{c}_L)+\mathbf{m},
+  \qquad
+  \mathbf{c}_{L'}=\operatorname{centroid}(L).
+  \label{eq:alignedL}
+\end{equation}
+The non-overlap requirement is the constrained program
+\begin{equation}
+  \mathbf{m}^{*}=\arg\max_{\mathbf{m}\ \text{along}\ \hat{\mathbf{u}}}
+    \|\mathbf{m}\|
+    \quad\text{s.t.}\quad
+    \min_{p\in A,\;q\in L'(\mathbf{m})}\|p-q\|_2\ \ge\ \delta ,
+  \label{eq:nonoverlap}
+\end{equation}
+solved by monotone backtracking (finite scale steps) with
+$\hat{\mathbf{u}}=(\mathbf{c}_L-\mathbf{c}_A)/\|\mathbf{c}_L-\mathbf{c}_A\|$ and clearance
+$\delta>0$; in the analytic path the same program is solved by
+\texttt{\_clamp\_translation\_to\_clearance} against the action and neighbor manifolds.
+
+\subsection{Non-Overlapping Manifold Merge}
+With $A$, $L'(\mathbf{m}^{*})$, and the label pairs $(i,\pi^*(i))$, the newly generated
+manifold is the union of the aligned faces and their interpolating bridge:
+\begin{equation}
+  \Psi_{\mathrm{new}}=\underbrace{A}_{\text{action faces}}
+    \;\cup\;\underbrace{L'(\mathbf{m}^{*})}_{\text{aligned language faces}}
+    \;\cup\;\underbrace{\Big\{\tfrac12\big(p_i+q_{\pi^*(i)}\big):i\in A\Big\}}_{\text{boundary bridge }B}.
+  \label{eq:merge}
+\end{equation}
+Because $A\cap L'(\mathbf{m}^{*})=\varnothing$ by \eqref{eq:nonoverlap} and
+$B$ is the midpoint set of the matched boundary pairs, $\Psi_{\mathrm{new}}$ neither
+overwrites $\Psi^{\mathrm{act}}$ nor intersects the action face set. In the analytic path the
+coupled transfer \eqref{eq:coupled} and combined surface
+$\Psi^{\mathrm{comb}}=\tfrac12\Psi^{\mathrm{act}}+\tfrac12\Psi_{\mathrm{coupled}}$ are
+blended with $\Psi_{\mathrm{new}}$ (weights $0.65/0.35$) and stored as the
+\texttt{combined\_surface} of a new skill record $m_{\mathrm{new}}$.
+
+\section{Logic Pathflow}
+The complete reasoning cycle from observation to new manifold is the state machine
+\begin{equation}
+  \mathcal{O}_t \xrightarrow{\text{embed}} (\mathbf{e}_q,a)
+  \xrightarrow{\text{match}} m^{*}
+  \xrightarrow{\text{label}} \ell_t,\pi^{*}
+  \xrightarrow{\text{align}} (\alpha_{\mathrm{spin}},\epsilon_{\mathrm{evert}},\mathbf{m}^{*})
+  \xrightarrow{\text{merge}} \Psi_{\mathrm{new}}
+  \xrightarrow{\text{soma}} s(t)
+  \xrightarrow{\text{write}} \mathcal{M}_{t+1}.
+  \label{eq:pathflow}
+\end{equation}
+Each arrow is a total, inspectable map:
+\begin{enumerate}[leftmargin=*,label=(\arabic*)]
+  \item \textbf{Observe / embed.} Video frames or a prompt yield $\mathbf{e}_q$ via MiniLM
+        and an address $a$ via \eqref{eq:embed} and RGB/velocity gating.
+  \item \textbf{Label match.} Maximize $A(q,m)$ in \eqref{eq:address} over the vectorized
+        121-point language-address sweep to obtain $m^{*}$, $a_{\mathrm{lang}}^{*}$, and
+        top-$k$ neighbor manifolds.
+  \item \textbf{Face alignment.} Anchor $\ell_t$ from $a_{\mathrm{act}}$ on $\mathcal{T}_A$,
+        solve \eqref{eq:correspondence}, derive spin/eversion \eqref{eq:spinevert}, and
+        solve the clearance program \eqref{eq:nonoverlap}.
+  \item \textbf{Couple and generate.} Form $\Psi_{\mathrm{coupled}}$ \eqref{eq:coupled},
+        $\Psi_{\mathrm{new}}$ \eqref{eq:merge}, and a response phrase from the local LLM
+        candidates ranked by semantic task/label similarity with a duplicate penalty.
+  \item \textbf{Soma gate and append.} If $s(t)=1$ and $\max_m A(q,m)\ge\theta_{\mathrm{learn}}$
+        (with cooldown and record cap), append $m_{\mathrm{new}}$ from \eqref{eq:record} to
+        $\mathcal{M}_{t+1}$; otherwise emit JSONL decisions without mutating $\mathcal{M}$.
+\end{enumerate}
+
+\begin{algorithm}[h!]
+\caption{Double-helix alignment and manifold generation step.}
+\label{alg:pathflow}
+\begin{algorithmic}[1]
+\Require observation $\mathcal{O}_t$, library $\mathcal{M}_t$, face series $\mathcal{F}^A,\mathcal{F}^L$, clearances $\delta,\delta_{\mathrm{face}}$
+\Ensure decision $D_t$, updated library $\mathcal{M}_{t+1}$
+\State $(\mathbf{e}_q,a)\gets \operatorname{Embed}(\mathcal{O}_t)$
+\State $(a^{*},\{m_i,A_i\})\gets \arg\max$ vectorized sweep of $A(q,m_i)$ \Comment{Eq.~\eqref{eq:address}}
+\State $\ell_t\gets \tfrac12(z(\Delta d_t)+z(\Delta\theta_t))$ on grid $G$ \Comment{Eq.~\eqref{eq:facelabel}}
+\State $\pi^{*}\gets \operatorname{NN}_{\mathbf{s}}(\text{anchor faces of }A)$ \Comment{Eq.~\eqref{eq:correspondence}}
+\State $(\alpha_{\mathrm{spin}},\epsilon_{\mathrm{evert}})\gets$ label-delta means \Comment{Eq.~\eqref{eq:spinevert}}
+\State $\mathbf{m}^{*}\gets$ backtrack $\min_{p\in A,q\in L'(\mathbf{m})}\|p-q\|\ge\delta$ \Comment{Eq.~\eqref{eq:nonoverlap}}
+\State $\Psi_{\mathrm{coupled}}\gets \mathcal{R}_{R_A,r_A}\big((1-\beta\kappa)\Psi^{\mathrm{act}}+\beta\kappa \mathbf{Q}\Psi^{\mathrm{lang}}\big)$
+\State $\Psi_{\mathrm{new}}\gets A\cup L'(\mathbf{m}^{*})\cup B$ \Comment{Eq.~\eqref{eq:merge}}
+\State $d(t),u(t),s(t)\gets$ coupled leak-and-fire soma \Comment{Eq.~\eqref{eq:neuron2}}
+\If{$s(t)=1 \wedge A_{\max}\ge\theta_{\mathrm{learn}}$}
+    \State $\mathcal{M}_{t+1}\gets\mathcal{M}_t\cup\{m_{\mathrm{new}}(\Psi_{\mathrm{new}})\}$
+\Else
+    \State $\mathcal{M}_{t+1}\gets\mathcal{M}_t$
+\EndIf
+\State \Return $D_t=(a,a^{*},m^{*},\alpha_{\mathrm{spin}},\epsilon_{\mathrm{evert}},\mathbf{m}^{*},s(t),\Psi_{\mathrm{new}})$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Invariants}
+Under \eqref{eq:clearance}, \eqref{eq:nonoverlap}, and the retraction properties of
+Section~3.2, the pathflow preserves four invariants at every step:
+\begin{enumerate}[leftmargin=*,label=(\roman*)]
+  \item \textbf{Non-overlap:} $\mathcal{T}_A\cap\mathcal{T}_L=\varnothing$ and
+        $A\cap L'(\mathbf{m}^{*})=\varnothing$.
+  \item \textbf{Link persistence:} $|Lk(C_A,C_L)|=1$ under continuous move/rotate/eversion.
+  \item \textbf{Boundedness:} all action and coupled spines lie within $d(\cdot,C_A)\le r_A$.
+  \item \textbf{Append-only memory:} $\mathcal{M}_t\subseteq\mathcal{M}_{t+1}$, so new
+        generative manifolds never overwrite existing action world-model records.
+\end{enumerate}
+
+\section{Validation and Limitations}
+The analytic claims are checked by \texttt{validate\_geometry.py}: $d_{\min}(2.35,0)=2.3500$,
+$d_{\min}(2.35,0.45)=2.0957$, worst gap $0.0567$, synchronized gap $0.1060$, mesh gap
+$0.1396$, $|Lk|=1.000000$, retraction bound $0.5833<1.35$, and vectorized address sweep
+agreeing with the scalar reference to $<10^{-12}$. The CSV face pipeline is exercised by
+\texttt{torus\_faces.py} and \texttt{artneuron\_robot.py viz-faces / align --face-tori}:
+at $a_{\mathrm{act}}=25.01$, $t=18$, the face label score is $0.993$, spin $-1.68^\circ$,
+eversion $-0.319$, and matched-face gap $9.17$. Empirical grounding on 24 real fridge
+episodes gives next-luminance MSE $0.0408\to0.0375$ and same-descriptor top-1 retrieval
+$0/24\to24/24$; held-out semantic retrieval is $5/6$ vs.\ $2/6$ for the hash baseline.
+
+Limitations: rigid $\mathbb{R}^3$ tori approximate eversion through a bounded neck channel
+rather than literal inversion; boundary alignment \eqref{eq:correspondence}--\eqref{eq:merge}
+is a nearest-label face pairing with a midpoint bridge, not a topological seam solver;
+fridge labels are kinematic proxies; and the local generator is a small 82M-parameter model,
+so the pathflow is a perception/semantic-bridging prototype rather than a general intelligence.
+Structural LaTeX checks (brace/environment balance and resolved references) pass; PDF
+compilation requires a TeX distribution not installed on this machine.
+
+\section*{Licensing and Reciprocity Note}
+Consistent with the prior architecture notes, this work is intended for reciprocal open-source use by individuals, researchers, and organizations that support public commons infrastructure or contribute upstream; commercial extraction outside those terms would require a separate bilateral agreement.
+
+\end{document}
