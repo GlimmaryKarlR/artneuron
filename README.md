@@ -56,6 +56,7 @@ python3 artneuron_robot.py viz-brain --backend hash --out brain_manifolds.png --
 # 3D face-tori from datacreated/{actiontori,LLMtori}.csv: label-driven spin/eversion + merge
 python3 artneuron_robot.py viz-faces --a-act 25.01 --out face_tori_alignment.gif
 python3 artneuron_robot.py align --prompt "pull the fridge door open" --a-act 25.01 --backend gpt2 --face-tori --out ./brain_package
+# align --face-tori also writes face_tori_alignment.gif (--no-viz to skip, --gif to rename)
 ```
 
 Cached episode windows (`fridge_episodes_cache.npz`), embeddings

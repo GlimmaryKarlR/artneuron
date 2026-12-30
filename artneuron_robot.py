@@ -624,6 +624,11 @@ def build_parser() -> argparse.ArgumentParser:
     align.add_argument("--frames", type=int, default=48)
     align.add_argument("--face-tori", action="store_true", help="Derive spin/eversion from CSV face-label time deltas")
     align.add_argument("--t", type=int, default=18, help="CSV timestep for face-label alignment")
+    align.add_argument("--viz", action="store_true", help="Render the alignment GIF (automatic with --face-tori)")
+    align.add_argument("--no-viz", action="store_true", help="Skip rendering even with --face-tori")
+    align.add_argument("--gif", default="face_tori_alignment.gif", help="Output GIF path for align --viz")
+    align.add_argument("--stride", type=int, default=3, help="Face subsampling stride for align --viz")
+    align.add_argument("--fps", type=int, default=6, help="GIF frame rate for align --viz")
 
     faces = sub.add_parser("viz-faces", help="Render the 3D CSV face tori with label-driven spin/eversion and merge")
     faces.add_argument("--a-act", type=float, default=25.01, help="Action address anchored on the action torus surface")
@@ -745,6 +750,21 @@ def main(argv: list[str] | None = None) -> int:
         summary = {k: v for k, v in result.items() if k != "combined_manifold"}
         summary["saved_to"] = str(out)
         summary["total_skills"] = len(brain.records)
+        if face_bridge is not None and (args.viz or not args.no_viz):
+            import viz_tori
+
+            viz_tori.animate_face_alignment(
+                face_bridge,
+                a_act=args.a_act,
+                save_path=args.gif,
+                fps=args.fps,
+                stride=args.stride,
+                response=result.get("phrase", ""),
+            )
+            summary["gif"] = str(args.gif)
+        elif args.viz:
+            td.animate_dual_tori(brain, prompt=args.prompt, a_act=args.a_act, save_gif=args.gif, show_window=False)
+            summary["gif"] = str(args.gif)
         print(json.dumps(summary, indent=2))
         return 0
 
